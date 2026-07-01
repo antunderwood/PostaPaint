@@ -328,20 +328,15 @@ function turnstileFailed() {
 
 function mountTurnstile() {
   if (!turnstileReady || turnstileWidget !== null) return
-  // submit stays disabled until the widget hands us a token
+  // The button stays clickable; submit validates the token and explains
+  // if it is missing. Disabling on a missing token dead-ends anyone whose
+  // browser blocks the challenge script.
   turnstileWidget = turnstile.render('#turnstile', {
     sitekey: me.sitekey,
-    callback: t => {
-      turnstileToken = t
-      $('login-send').disabled = false
-    },
-    'expired-callback': () => {
-      turnstileToken = ''
-      $('login-send').disabled = true
-    },
+    callback: t => (turnstileToken = t),
+    'expired-callback': () => (turnstileToken = ''),
     'error-callback': () => {
       turnstileToken = ''
-      $('login-send').disabled = true
       $('login-error').textContent = 'The human check hit an error. Reload the page and try again.'
     },
   })

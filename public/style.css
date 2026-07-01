@@ -290,7 +290,8 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
   background: none;
 }
 .login-panel input:focus-visible { outline: none; border-bottom-color: var(--red); }
-#turnstile { margin-top: 18px; min-height: 0; }
+/* reserve the widget's height so the button never jumps when it appears */
+#turnstile { margin-top: 18px; min-height: 65px; }
 #login-done { color: var(--ink); }
 
 /* ---------- card page: the gallery wall ---------- */
