@@ -45,6 +45,10 @@ async function init() {
   document.querySelectorAll('[data-close]').forEach(b =>
     b.addEventListener('click', () => $(b.dataset.close).close()),
   )
+  io = new IntersectionObserver(entries => entries[0].isIntersecting && loadMore(false), {
+    rootMargin: '800px',
+  })
+  io.observe($('sentinel'))
 }
 
 function renderNav() {
@@ -77,28 +81,96 @@ function renderChips() {
   }
 }
 
-/* ---------- search ---------- */
+/* ---------- search (paginated, infinite scroll) ---------- */
 
 let searchSeq = 0
+let state = null // per-search pagination state
+let io = null
+const BATCH = 12
 
 async function search(q) {
-  const seq = ++searchSeq
+  state = {
+    q,
+    seq: ++searchSeq,
+    aicPage: 0,
+    aicDone: false,
+    metIds: null, // Met returns the full id list up front; we page through it
+    metIdx: 0,
+    seen: new Set(), // dedupe across pages: paginated results can overlap
+    loading: false,
+    shown: 0,
+  }
   $('status').textContent = 'Searching the collections…'
-  $('grid').replaceChildren()
-  const [aic, met] = await Promise.all([searchAic(q).catch(() => []), searchMet(q).catch(() => [])])
-  if (seq !== searchSeq) return
-  const works = interleave(aic, met)
-  $('status').textContent = works.length ? '' : `Nothing found for “${q}”. Try another search.`
-  for (const w of works) $('grid').append(workCard(w))
+  $('grid').replaceChildren(...Array.from({ length: 8 }, skeleton))
+  await loadMore(true)
 }
 
-async function searchAic(q) {
-  const url =
-    'https://api.artic.edu/api/v1/artworks/search?q=' + encodeURIComponent(q) +
-    '&query[term][is_public_domain]=true&fields=id,title,artist_display,image_id&limit=24'
-  const j = await (await fetch(url)).json()
-  return (j.data || [])
-    .filter(d => d.image_id)
+function exhausted() {
+  return state.aicDone && state.metIds !== null && state.metIdx >= state.metIds.length
+}
+
+async function loadMore(first) {
+  if (!state || state.loading || (!first && exhausted())) return
+  state.loading = true
+  const seq = state.seq
+  const placeholders = first ? [] : Array.from({ length: 4 }, skeleton)
+  placeholders.forEach(p => $('grid').append(p))
+  try {
+    const [aic, met] = await Promise.all([nextAic().catch(() => []), nextMet().catch(() => [])])
+    if (seq !== searchSeq) return
+    placeholders.forEach(p => p.remove())
+    const works = interleave(aic, met).filter(w => {
+      const k = `${w.source}:${w.id}`
+      if (state.seen.has(k) || state.seen.has(w.img)) return false
+      state.seen.add(k)
+      state.seen.add(w.img)
+      return true
+    })
+    if (first) $('grid').replaceChildren()
+    works.forEach(w => $('grid').append(workCard(w)))
+    state.shown += works.length
+    $('status').textContent = state.shown ? '' : `Nothing found for “${state.q}”. Try another search.`
+  } finally {
+    if (seq === searchSeq) state.loading = false
+  }
+  // if the sentinel never left the observer margin there is no new
+  // intersection transition, so force a re-check after each batch
+  if (seq === searchSeq && io) {
+    io.unobserve($('sentinel'))
+    io.observe($('sentinel'))
+  }
+}
+
+function skeleton() {
+  const s = document.createElement('span')
+  s.className = 'work'
+  const f = document.createElement('span')
+  f.className = 'frame loading'
+  s.append(f)
+  return s
+}
+
+async function nextAic() {
+  if (state.aicDone) return []
+  const page = ++state.aicPage
+  // multi_match on title/subject/artist instead of plain q: plain q also
+  // matches descriptions and provenance, which floods results with
+  // irrelevant textile fragments. Public domain is filtered client-side
+  // because the query slot is taken by multi_match.
+  const p = new URLSearchParams([
+    ['query[multi_match][query]', state.q],
+    ['query[multi_match][fields][]', 'title^5'],
+    ['query[multi_match][fields][]', 'subject_titles^3'],
+    ['query[multi_match][fields][]', 'artist_title'],
+    ['fields', 'id,title,artist_display,image_id,is_public_domain'],
+    ['limit', String(BATCH)],
+    ['page', String(page)],
+  ])
+  const j = await (await fetch(`https://api.artic.edu/api/v1/artworks/search?${p}`)).json()
+  const data = j.data || []
+  if (data.length < BATCH) state.aicDone = true
+  return data
+    .filter(d => d.image_id && d.is_public_domain)
     .map(d => ({
       source: 'aic',
       id: String(d.id),
@@ -108,10 +180,25 @@ async function searchAic(q) {
     }))
 }
 
-async function searchMet(q) {
+async function nextMet() {
   const base = 'https://collectionapi.metmuseum.org/public/collection/v1'
-  const s = await (await fetch(`${base}/search?q=${encodeURIComponent(q)}&hasImages=true`)).json()
-  const ids = (s.objectIDs || []).slice(0, 12)
+  if (state.metIds === null) {
+    // tags=true matches subject keywords (pictures OF the query), so those
+    // ids rank first; plain q matches any metadata and fills in after.
+    const enc = encodeURIComponent(state.q)
+    // no hasImages on the tagged call: the Met API returns null when
+    // tags=true and hasImages=true are combined
+    const [tagged, general] = await Promise.all([
+      fetch(`${base}/search?tags=true&q=${enc}`).then(r => r.json()).catch(() => ({})),
+      fetch(`${base}/search?q=${enc}&hasImages=true`).then(r => r.json()).catch(() => ({})),
+    ])
+    const t = tagged.objectIDs || []
+    const g = general.objectIDs || []
+    const ts = new Set(t)
+    state.metIds = t.concat(g.filter(id => !ts.has(id)))
+  }
+  const ids = state.metIds.slice(state.metIdx, state.metIdx + BATCH)
+  state.metIdx += BATCH
   const objects = await Promise.all(
     ids.map(id => fetch(`${base}/objects/${id}`).then(r => (r.ok ? r.json() : null)).catch(() => null)),
   )
@@ -138,7 +225,18 @@ const interleave = (a, b) => {
 function workCard(w) {
   const btn = document.createElement('button')
   btn.className = 'work'
-  const img = Object.assign(document.createElement('img'), { src: w.img, alt: w.title, loading: 'lazy' })
+  const frame = document.createElement('span')
+  frame.className = 'frame loading'
+  const img = Object.assign(document.createElement('img'), {
+    src: w.img,
+    alt: w.title,
+    loading: 'lazy',
+    decoding: 'async',
+  })
+  // fade in only once decoded; drop works whose image 404s
+  img.addEventListener('load', () => frame.classList.remove('loading'), { once: true })
+  img.addEventListener('error', () => btn.remove(), { once: true })
+  frame.append(img)
   const cap = document.createElement('span')
   cap.className = 'work-caption'
   const title = Object.assign(document.createElement('cite'), { textContent: w.title })
@@ -148,7 +246,7 @@ function workCard(w) {
     textContent: w.source === 'met' ? 'The Met' : 'Art Institute of Chicago',
   })
   cap.append(title, artist, src)
-  btn.append(img, cap)
+  btn.append(frame, cap)
   btn.addEventListener('click', () => pick(w))
   return btn
 }
@@ -217,16 +315,35 @@ function loadTurnstileScript() {
   s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad'
   s.async = true
   s.defer = true
+  s.onerror = turnstileFailed
   document.head.append(s)
+  setTimeout(() => turnstileReady || turnstileFailed(), 8000)
+}
+
+function turnstileFailed() {
+  if (turnstileReady) return
+  $('login-error').textContent =
+    'The human check could not load. If you use an ad blocker, allow challenges.cloudflare.com and reload the page.'
 }
 
 function mountTurnstile() {
   if (!turnstileReady || turnstileWidget !== null) return
+  // submit stays disabled until the widget hands us a token
   turnstileWidget = turnstile.render('#turnstile', {
     sitekey: me.sitekey,
-    callback: t => (turnstileToken = t),
-    'expired-callback': () => (turnstileToken = ''),
-    'error-callback': () => (turnstileToken = ''),
+    callback: t => {
+      turnstileToken = t
+      $('login-send').disabled = false
+    },
+    'expired-callback': () => {
+      turnstileToken = ''
+      $('login-send').disabled = true
+    },
+    'error-callback': () => {
+      turnstileToken = ''
+      $('login-send').disabled = true
+      $('login-error').textContent = 'The human check hit an error. Reload the page and try again.'
+    },
   })
 }
 

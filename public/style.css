@@ -137,33 +137,59 @@ button {
 
 .status { padding: 8px clamp(16px, 4vw, 48px); color: var(--stone); min-height: 1.5em; margin: 0; }
 
-/* ---------- artwork grid (salon wall) ---------- */
+#sentinel { height: 1px; }
+
+/* ---------- artwork grid (gallery wall) ----------
+   Uniform matted frames with a fixed aspect ratio: space is reserved
+   before images arrive, so nothing reflows or flickers while loading. */
 
 .grid {
-  columns: 4 240px;
-  column-gap: 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 36px 28px;
   padding: 12px clamp(16px, 4vw, 48px) 0;
 }
 
 .work {
-  break-inside: avoid;
   display: block;
   width: 100%;
-  margin: 0 0 34px;
+  margin: 0;
   padding: 0;
   text-align: left;
 }
 
-.work img {
-  display: block;
-  width: 100%;
-  padding: 10px;
+.frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 5;
+  padding: 14px;
   background: var(--mat);
   border: 1px solid var(--hairline);
   box-shadow: 0 1px 2px rgba(27, 27, 22, 0.07);
   transition: box-shadow 0.2s, transform 0.2s;
 }
-.work:hover img { box-shadow: 0 10px 26px rgba(27, 27, 22, 0.16); transform: translateY(-2px); }
+
+.frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  opacity: 1;
+  transition: opacity 0.5s ease;
+}
+
+.frame.loading img { opacity: 0; }
+.frame.loading {
+  background: linear-gradient(100deg, var(--mat) 40%, #f2f0e9 50%, var(--mat) 60%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+.work:hover .frame { box-shadow: 0 10px 26px rgba(27, 27, 22, 0.16); transform: translateY(-2px); }
 
 .work-caption { display: block; margin-top: 10px; padding: 0 2px; }
 .work-caption cite { display: block; font-family: var(--serif-text); font-style: italic; font-size: 0.9rem; line-height: 1.35; }

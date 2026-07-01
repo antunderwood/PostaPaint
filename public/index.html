@@ -32,6 +32,7 @@
 
   <p id="status" class="status" role="status"></p>
   <section class="grid" id="grid" aria-label="Search results"></section>
+  <div id="sentinel" aria-hidden="true"></div>
 </main>
 
 <dialog id="compose" aria-label="Write your card">
@@ -73,7 +74,7 @@
       <label class="field-label" for="login-email">Your email</label>
       <input id="login-email" type="email" required placeholder="you@example.com" autocomplete="email">
       <div id="turnstile"></div>
-      <button class="send" type="submit">Email me a link</button>
+      <button class="send" id="login-send" type="submit" disabled>Email me a link</button>
       <p class="form-error" id="login-error" role="alert"></p>
     </form>
     <p id="login-done" hidden>Check your inbox. The link is valid for 15 minutes.</p>
