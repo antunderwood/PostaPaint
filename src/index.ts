@@ -1,0 +1,328 @@
+import {
+  Env,
+  clearSessionCookie,
+  getSessionUserId,
+  makeSessionCookie,
+  verifyTurnstile,
+  verifyWebhook,
+} from './auth'
+import { CardRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+
+const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
+const USER_DAILY = 10
+const RECIPIENT_DAILY = 3
+const LOGIN_HOURLY = 3
+
+const HTML = { 'Content-Type': 'text/html; charset=utf-8' }
+const BOT_RE = /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|linkedin/i
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+
+const isEmail = (s: string) => s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+
+async function readJson<T>(req: Request): Promise<T | null> {
+  try {
+    return (await req.json()) as T
+  } catch {
+    return null
+  }
+}
+
+async function count(db: D1Database, sql: string, ...binds: unknown[]): Promise<number> {
+  const r = await db.prepare(sql).bind(...binds).first<{ n: number }>()
+  return r?.n ?? 0
+}
+
+// Cards and login emails share the Resend 100/day budget
+const globalDaily = (db: D1Database) =>
+  count(
+    db,
+    `SELECT (SELECT count(*) FROM cards WHERE created_at > date('now'))
+          + (SELECT count(*) FROM login_tokens WHERE created_at > date('now')) AS n`,
+  )
+
+async function sendEmail(
+  env: Env,
+  to: string,
+  subject: string,
+  html: string,
+  text: string,
+): Promise<string | null> {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, html, text }),
+  })
+  if (!res.ok) {
+    console.error('resend error', res.status, await res.text())
+    return null
+  }
+  const j = (await res.json()) as { id?: string }
+  return j.id ?? null
+}
+
+const emailFooter = (origin: string) => `
+<p style="color:#888;font-size:12px;margin-top:32px">You received this because someone entered your
+address at <a href="${origin}">kanvagram</a>. If this was unwanted, reply to this email and we will
+make sure it does not happen again.</p>`
+
+const loginEmailHtml = (link: string, origin: string) => `
+<p>Click to sign in to Kanvagram. The link is valid for 15 minutes.</p>
+<p><a href="${link}">Sign in to Kanvagram</a></p>
+<p>If you did not request this, you can ignore this email.</p>${emailFooter(origin)}`
+
+// Teaser + link only: the user's message never goes in the email body,
+// which protects sender reputation from spammy user-generated content.
+const cardEmailHtml = (sender: string, link: string, origin: string) => `
+<p>${escapeHtml(sender)} sent you an e-card featuring a work of art.</p>
+<p><a href="${link}">Open your card</a></p>${emailFooter(origin)}`
+
+interface Artwork {
+  title: string
+  artist: string
+  imageUrl: string
+}
+
+// The client only ever supplies {source, artworkId}. Everything else is
+// re-fetched here and the public-domain flag is enforced server-side.
+async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
+  if (source === 'met') {
+    const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)
+    if (!res.ok) return null
+    const j = (await res.json()) as {
+      isPublicDomain?: boolean
+      primaryImageSmall?: string
+      primaryImage?: string
+      title?: string
+      artistDisplayName?: string
+    }
+    if (!j.isPublicDomain) return null
+    const imageUrl = j.primaryImageSmall || j.primaryImage
+    if (!imageUrl) return null
+    return { title: j.title || 'Untitled', artist: j.artistDisplayName || 'Unknown artist', imageUrl }
+  }
+  const res = await fetch(
+    `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain`,
+  )
+  if (!res.ok) return null
+  const j = (await res.json()) as {
+    data?: { title?: string; artist_display?: string; image_id?: string; is_public_domain?: boolean }
+  }
+  const d = j.data
+  if (!d?.is_public_domain || !d.image_id) return null
+  return {
+    title: d.title || 'Untitled',
+    // AIC appends nationality/dates on a second line
+    artist: (d.artist_display || 'Unknown artist').split('\n')[0],
+    imageUrl: `https://www.artic.edu/iiif/2/${d.image_id}/full/843,/0/default.jpg`,
+  }
+}
+
+async function login(req: Request, env: Env, origin: string): Promise<Response> {
+  const body = await readJson<{ email?: string; turnstileToken?: string }>(req)
+  const email = (body?.email ?? '').trim().toLowerCase()
+  if (!isEmail(email)) return json({ error: 'Enter a valid email address.' }, 400)
+  const ip = req.headers.get('CF-Connecting-IP')
+  if (!(await verifyTurnstile(env.TURNSTILE_SECRET_KEY, body?.turnstileToken, ip)))
+    return json({ error: 'Human verification failed, please retry.' }, 403)
+  const recent = await count(
+    env.DB,
+    `SELECT count(*) n FROM login_tokens WHERE email = ?1 AND created_at > datetime('now', '-1 hour')`,
+    email,
+  )
+  if (recent >= LOGIN_HOURLY)
+    return json({ error: 'Too many sign-in emails. Try again in an hour.' }, 429)
+  if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
+    return json({ error: 'Kanvagram reached its daily email limit. Please come back tomorrow.' }, 429)
+  const token = crypto.randomUUID()
+  await env.DB.prepare(
+    `INSERT INTO login_tokens (token, email, expires_at) VALUES (?1, ?2, datetime('now', '+15 minutes'))`,
+  )
+    .bind(token, email)
+    .run()
+  const link = `${origin}/api/login/verify?token=${token}`
+  const id = await sendEmail(
+    env,
+    email,
+    'Sign in to Kanvagram',
+    loginEmailHtml(link, origin),
+    `Sign in to Kanvagram (link valid for 15 minutes): ${link}`,
+  )
+  if (!id) return json({ error: 'Could not send the sign-in email. Try again later.' }, 502)
+  return json({ ok: true })
+}
+
+async function loginVerify(env: Env, url: URL): Promise<Response> {
+  const token = url.searchParams.get('token') ?? ''
+  const row = await env.DB.prepare(
+    `SELECT email FROM login_tokens WHERE token = ?1 AND used = 0 AND expires_at > datetime('now')`,
+  )
+    .bind(token)
+    .first<{ email: string }>()
+  if (!row)
+    return new Response(
+      messagePage('Link expired', 'This sign-in link is invalid or has expired. Request a new one.'),
+      { status: 400, headers: HTML },
+    )
+  await env.DB.prepare(`UPDATE login_tokens SET used = 1 WHERE token = ?1`).bind(token).run()
+  const user = await env.DB.prepare(
+    `INSERT INTO users (id, email) VALUES (?1, ?2)
+     ON CONFLICT(email) DO UPDATE SET email = excluded.email RETURNING id`,
+  )
+    .bind(crypto.randomUUID(), row.email)
+    .first<{ id: string }>()
+  return new Response(null, {
+    status: 302,
+    headers: { Location: '/', 'Set-Cookie': await makeSessionCookie(user!.id, env.SESSION_SECRET) },
+  })
+}
+
+async function me(req: Request, env: Env): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  const email = uid
+    ? ((await env.DB.prepare(`SELECT email FROM users WHERE id = ?1`).bind(uid).first<{ email: string }>())
+        ?.email ?? null)
+    : null
+  return json({ email, sitekey: env.TURNSTILE_SITE_KEY })
+}
+
+async function createCard(req: Request, env: Env, origin: string): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in to send cards.' }, 401)
+  const body = await readJson<{
+    source?: string
+    artworkId?: string
+    senderName?: string
+    message?: string
+    recipientEmail?: string
+  }>(req)
+  const source = body?.source
+  const artworkId = String(body?.artworkId ?? '')
+  const senderName = (body?.senderName ?? '').trim()
+  const message = (body?.message ?? '').trim()
+  const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
+  if (source !== 'met' && source !== 'aic') return json({ error: 'Unknown artwork source.' }, 400)
+  if (!/^\d+$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
+  if (!senderName || senderName.length > 100)
+    return json({ error: 'Your name is required (100 characters max).' }, 400)
+  if (!message || message.length > 1000)
+    return json({ error: 'A message is required (1,000 characters max).' }, 400)
+  if (!isEmail(recipientEmail)) return json({ error: 'Enter a valid recipient email address.' }, 400)
+
+  if (
+    (await count(
+      env.DB,
+      `SELECT count(*) n FROM cards WHERE user_id = ?1 AND created_at > date('now')`,
+      uid,
+    )) >= USER_DAILY
+  )
+    return json({ error: `You have reached your ${USER_DAILY} cards for today.` }, 429)
+  if (
+    (await count(
+      env.DB,
+      `SELECT count(*) n FROM cards WHERE recipient_email = ?1 AND created_at > date('now')`,
+      recipientEmail,
+    )) >= RECIPIENT_DAILY
+  )
+    return json({ error: 'That recipient has already received several cards today.' }, 429)
+  if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
+    return json({ error: 'Kanvagram reached its daily email limit. Please come back tomorrow.' }, 429)
+
+  const artwork = await fetchArtwork(source, artworkId)
+  if (!artwork) return json({ error: 'Artwork not found or not in the public domain.' }, 400)
+
+  const id = crypto.randomUUID()
+  await env.DB.prepare(
+    `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
+                        image_url, sender_name, message, recipient_email)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+  )
+    .bind(id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl, senderName, message, recipientEmail)
+    .run()
+
+  const link = `${origin}/c/${id}`
+  const emailId = await sendEmail(
+    env,
+    recipientEmail,
+    `${senderName} sent you a card`,
+    cardEmailHtml(senderName, link, origin),
+    `${senderName} sent you an e-card on Kanvagram. Open it: ${link}`,
+  )
+  if (!emailId) {
+    await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(id).run()
+    return json({ id, error: 'The card was created but the email could not be sent. You can share the link yourself.' }, 502)
+  }
+  await env.DB.prepare(`UPDATE cards SET resend_email_id = ?1 WHERE id = ?2`).bind(emailId, id).run()
+  return json({ id })
+}
+
+async function cardView(req: Request, env: Env, id: string, origin: string): Promise<Response> {
+  const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(id).first<CardRow>()
+  if (!card) return new Response(notFoundPage(), { status: 404, headers: HTML })
+  // "Opened" = first human view of the hosted card; no tracking pixel needed.
+  if (!card.opened_at && !BOT_RE.test(req.headers.get('User-Agent') ?? '')) {
+    await env.DB.prepare(
+      `UPDATE cards SET opened_at = datetime('now') WHERE id = ?1 AND opened_at IS NULL`,
+    )
+      .bind(id)
+      .run()
+  }
+  return new Response(cardPage(card, origin), { headers: HTML })
+}
+
+async function history(req: Request, env: Env): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return new Response(null, { status: 302, headers: { Location: '/' } })
+  const user = await env.DB.prepare(`SELECT email FROM users WHERE id = ?1`)
+    .bind(uid)
+    .first<{ email: string }>()
+  if (!user) return new Response(null, { status: 302, headers: { Location: '/' } })
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM cards WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 100`,
+  )
+    .bind(uid)
+    .all<CardRow>()
+  return new Response(historyPage(results, user.email), { headers: HTML })
+}
+
+async function webhook(req: Request, env: Env): Promise<Response> {
+  const body = await req.text()
+  if (!(await verifyWebhook(env.RESEND_WEBHOOK_SECRET, req, body)))
+    return json({ error: 'Bad signature.' }, 401)
+  const evt = JSON.parse(body) as { type?: string; data?: { email_id?: string } }
+  const status = (
+    {
+      'email.delivered': 'delivered',
+      'email.bounced': 'bounced',
+      'email.complained': 'complained',
+    } as Record<string, string>
+  )[evt.type ?? '']
+  if (status && evt.data?.email_id)
+    await env.DB.prepare(`UPDATE cards SET email_status = ?1 WHERE resend_email_id = ?2`)
+      .bind(status, evt.data.email_id)
+      .run()
+  return json({ ok: true })
+}
+
+export default {
+  async fetch(req, env): Promise<Response> {
+    const url = new URL(req.url)
+    const p = url.pathname
+    try {
+      if (p === '/api/login' && req.method === 'POST') return await login(req, env, url.origin)
+      if (p === '/api/login/verify') return await loginVerify(env, url)
+      if (p === '/api/logout' && req.method === 'POST')
+        return new Response(null, { status: 204, headers: { 'Set-Cookie': clearSessionCookie() } })
+      if (p === '/api/me') return await me(req, env)
+      if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
+      if (p === '/api/webhooks/resend' && req.method === 'POST') return await webhook(req, env)
+      if (p.startsWith('/c/')) return await cardView(req, env, p.slice(3), url.origin)
+      if (p === '/history') return await history(req, env)
+      return new Response(notFoundPage(), { status: 404, headers: HTML })
+    } catch (e) {
+      console.error(e)
+      return json({ error: 'Something went wrong.' }, 500)
+    }
+  },
+} satisfies ExportedHandler<Env>

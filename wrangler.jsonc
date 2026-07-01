@@ -1,0 +1,26 @@
+{
+  "name": "kanvagram",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "public"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kanvagram",
+      // Placeholder works for local dev. Before deploying, run
+      // `wrangler d1 create kanvagram` and paste the real id here.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "vars": {
+    // Turnstile test sitekey (always passes). Replace with the real
+    // sitekey from the Cloudflare dashboard before deploying.
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    // Replace with e.g. "Kanvagram <cards@yourdomain.com>" once the
+    // domain is verified in Resend. onboarding@resend.dev only sends
+    // to your own Resend account email.
+    "EMAIL_FROM": "Kanvagram <onboarding@resend.dev>"
+  }
+}

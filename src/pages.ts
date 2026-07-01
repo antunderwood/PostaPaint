@@ -1,0 +1,123 @@
+export interface CardRow {
+  id: string
+  artwork_source: string
+  artwork_id: string
+  artwork_title: string
+  artwork_artist: string
+  image_url: string
+  sender_name: string
+  message: string
+  recipient_email: string
+  email_status: string
+  opened_at: string | null
+  created_at: string
+}
+
+export const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+const layout = (title: string, body: string, head = '') => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+${head}
+</head>
+<body>${body}</body>
+</html>`
+
+const SOURCE_NAME: Record<string, string> = {
+  met: 'The Metropolitan Museum of Art',
+  aic: 'Art Institute of Chicago',
+}
+
+const artworkUrl = (card: CardRow) =>
+  card.artwork_source === 'met'
+    ? `https://www.metmuseum.org/art/collection/search/${card.artwork_id}`
+    : `https://www.artic.edu/artworks/${card.artwork_id}`
+
+export function cardPage(card: CardRow, origin: string): string {
+  const title = `${card.sender_name} sent you a card`
+  const og = `
+<meta property="og:title" content="${escapeHtml(title)}">
+<meta property="og:description" content="${escapeHtml(`${card.artwork_title} — ${card.artwork_artist}`)}">
+<meta property="og:image" content="${escapeHtml(card.image_url)}">
+<meta property="og:url" content="${escapeHtml(`${origin}/c/${card.id}`)}">
+<meta property="og:type" content="website">`
+  return layout(
+    title,
+    `
+<main class="card-view">
+  <figure class="card-art">
+    <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}">
+    <figcaption>
+      <cite>${escapeHtml(card.artwork_title)}</cite>
+      <span>${escapeHtml(card.artwork_artist)}</span>
+      <a href="${escapeHtml(artworkUrl(card))}" target="_blank" rel="noopener">${SOURCE_NAME[card.artwork_source] ?? ''}</a>
+    </figcaption>
+  </figure>
+  <section class="card-message">
+    <p class="card-text">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
+    <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
+  </section>
+  <footer class="card-footer">
+    <a class="wordmark" href="/">kanvagram</a>
+    <span>send your own card, free</span>
+  </footer>
+</main>`,
+    og,
+  )
+}
+
+export function historyPage(cards: CardRow[], email: string): string {
+  const rows = cards
+    .map(c => {
+      const status = c.email_status === 'failed' ? 'not sent' : c.email_status
+      return `
+  <li class="history-item">
+    <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="" loading="lazy"></a>
+    <div class="history-meta">
+      <strong>${escapeHtml(c.recipient_email)}</strong>
+      <span>${escapeHtml(c.artwork_title)}</span>
+      <span class="history-date">${escapeHtml(c.created_at.slice(0, 10))}</span>
+    </div>
+    <div class="history-status">
+      <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(status)}</span>
+      <span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'opened' : 'not opened yet'}</span>
+    </div>
+  </li>`
+    })
+    .join('')
+  return layout(
+    'Your cards — Kanvagram',
+    `
+<header class="site-header">
+  <a class="wordmark" href="/">kanvagram</a>
+  <nav><span class="me">${escapeHtml(email)}</span></nav>
+</header>
+<main class="history">
+  <h1>Your cards</h1>
+  ${cards.length ? `<ul class="history-list">${rows}</ul>` : '<p class="empty">No cards yet. <a href="/">Send your first one.</a></p>'}
+</main>`,
+  )
+}
+
+export const messagePage = (title: string, text: string) =>
+  layout(
+    `${title} — Kanvagram`,
+    `
+<main class="notice">
+  <h1>${escapeHtml(title)}</h1>
+  <p>${escapeHtml(text)}</p>
+  <p><a href="/">Back to Kanvagram</a></p>
+</main>`,
+  )
+
+export const notFoundPage = () =>
+  messagePage('Not found', 'This card does not exist, or the link is incomplete.')
