@@ -7,6 +7,19 @@ const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'moonlight', '
 let me = { email: null, sitekey: '' }
 let selected = null
 let turnstileWidget = null
+let turnstileToken = ''
+let turnstileReady = false
+let wantTurnstile = false
+
+// Turnstile calls this once api.js is fully ready (see ?onload= below).
+// Polling for window.turnstile is not enough: the object exists before
+// turnstile.render does, which throws and leaves the widget unmounted.
+// We only mount once the login dialog is open (wantTurnstile), because
+// rendering into a hidden <dialog> produces a blank widget.
+window.onTurnstileLoad = () => {
+  turnstileReady = true
+  if (wantTurnstile) mountTurnstile()
+}
 
 init()
 
@@ -201,9 +214,20 @@ async function sendCard(e) {
 
 function loadTurnstileScript() {
   const s = document.createElement('script')
-  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad'
+  s.async = true
   s.defer = true
   document.head.append(s)
+}
+
+function mountTurnstile() {
+  if (!turnstileReady || turnstileWidget !== null) return
+  turnstileWidget = turnstile.render('#turnstile', {
+    sitekey: me.sitekey,
+    callback: t => (turnstileToken = t),
+    'expired-callback': () => (turnstileToken = ''),
+    'error-callback': () => (turnstileToken = ''),
+  })
 }
 
 function openLogin() {
@@ -211,21 +235,21 @@ function openLogin() {
   $('login-done').hidden = true
   $('login-form').hidden = false
   $('login').showModal()
-  renderTurnstile()
-}
-
-async function renderTurnstile() {
-  if (turnstileWidget !== null) return
-  for (let i = 0; i < 100 && !window.turnstile; i++) await new Promise(r => setTimeout(r, 50))
-  if (!window.turnstile) return
-  turnstileWidget = turnstile.render('#turnstile', { sitekey: me.sitekey })
+  wantTurnstile = true
+  mountTurnstile()
 }
 
 async function requestLoginLink(e) {
   e.preventDefault()
   const err = $('login-error')
   err.textContent = ''
-  const token = window.turnstile && turnstileWidget !== null ? turnstile.getResponse(turnstileWidget) : ''
+  const token =
+    turnstileToken ||
+    (turnstileWidget !== null && window.turnstile ? turnstile.getResponse(turnstileWidget) : '')
+  if (!token) {
+    err.textContent = 'Please complete the human check and try again.'
+    return
+  }
   const res = await fetch('/api/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
