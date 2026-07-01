@@ -73,7 +73,9 @@
     <form id="login-form" novalidate>
       <label class="field-label" for="login-email">Your email</label>
       <input id="login-email" type="email" required placeholder="you@example.com" autocomplete="email">
-      <div id="turnstile"></div>
+      <!-- id must not be "turnstile": a DOM id becomes window.turnstile,
+           which makes Cloudflare's script think it already loaded -->
+      <div id="ts-widget"></div>
       <button class="send" id="login-send" type="submit">Email me a link</button>
       <p class="form-error" id="login-error" role="alert"></p>
     </form>

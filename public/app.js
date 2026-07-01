@@ -331,7 +331,7 @@ function mountTurnstile() {
   // The button stays clickable; submit validates the token and explains
   // if it is missing. Disabling on a missing token dead-ends anyone whose
   // browser blocks the challenge script.
-  turnstileWidget = turnstile.render('#turnstile', {
+  turnstileWidget = turnstile.render('#ts-widget', {
     sitekey: me.sitekey,
     callback: t => (turnstileToken = t),
     'expired-callback': () => (turnstileToken = ''),
