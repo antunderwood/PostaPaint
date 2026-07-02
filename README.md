@@ -1,4 +1,4 @@
-# Kanvagram
+# Postapaint
 
 Send e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago. One Cloudflare Worker (static assets + API), D1 for storage, Resend for email, Turnstile against bots. Zero runtime dependencies.
 
@@ -14,7 +14,7 @@ Send e-cards of public-domain artworks from The Metropolitan Museum of Art and t
 
 ```sh
 npm install --ignore-scripts
-npx wrangler d1 execute kanvagram --local --file schema.sql
+npx wrangler d1 execute postapaint --local --file schema.sql
 npm run dev
 ```
 
@@ -24,8 +24,8 @@ On localhost no email is sent at all: after "Email me a link", the sign-in link 
 
 ## First deploy
 
-1. `npx wrangler d1 create kanvagram` and paste the returned id into `wrangler.jsonc`.
-2. `npx wrangler d1 execute kanvagram --remote --file schema.sql`
+1. `npx wrangler d1 create postapaint` and paste the returned id into `wrangler.jsonc`.
+2. `npx wrangler d1 execute postapaint --remote --file schema.sql`
 3. Set production secrets:
    ```sh
    npx wrangler secret put RESEND_API_KEY

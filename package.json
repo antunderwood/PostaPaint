@@ -1,5 +1,5 @@
 {
-  "name": "kanvagram",
+  "name": "postapaint",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",

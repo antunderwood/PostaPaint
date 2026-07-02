@@ -67,7 +67,7 @@ export function cardPage(card: CardRow, origin: string): string {
     <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
   </section>
   <footer class="card-footer">
-    <a class="wordmark" href="/">kanvagram</a>
+    <a class="wordmark" href="/">postapaint</a>
     <span>send your own card, free</span>
   </footer>
 </main>`,
@@ -95,10 +95,10 @@ export function historyPage(cards: CardRow[], email: string): string {
     })
     .join('')
   return layout(
-    'Your cards — Kanvagram',
+    'Your cards — Postapaint',
     `
 <header class="site-header">
-  <a class="wordmark" href="/">kanvagram</a>
+  <a class="wordmark" href="/">postapaint</a>
   <nav><span class="me">${escapeHtml(email)}</span></nav>
 </header>
 <main class="history">
@@ -110,12 +110,12 @@ export function historyPage(cards: CardRow[], email: string): string {
 
 export const messagePage = (title: string, text: string) =>
   layout(
-    `${title} — Kanvagram`,
+    `${title} — Postapaint`,
     `
 <main class="notice">
   <h1>${escapeHtml(title)}</h1>
   <p>${escapeHtml(text)}</p>
-  <p><a href="/">Back to Kanvagram</a></p>
+  <p><a href="/">Back to Postapaint</a></p>
 </main>`,
   )
 
