@@ -113,6 +113,7 @@ async function search(q) {
     q,
     seq: ++searchSeq,
     aicPage: 0,
+    aicScoped: true, // scoped tier first; description tier once it runs dry
     aicDone: false,
     metIds: null, // Met returns the full id list up front; we page through it
     metIdx: 0,
@@ -173,22 +174,36 @@ function skeleton() {
 async function nextAic() {
   if (state.aicDone) return []
   const page = ++state.aicPage
-  // multi_match on title/subject/artist instead of plain q: plain q also
-  // matches descriptions and provenance, which floods results with
-  // irrelevant textile fragments. Public domain is filtered client-side
-  // because the query slot is taken by multi_match.
+  // Two strict tiers. Scoped tier: multi_match on title/subject/artist
+  // (plain q also matches provenance etc. and floods results with junk).
+  // Description tier: only once the scoped tier is exhausted, so a
+  // description mention can never outrank a real match; the seen-set in
+  // loadMore drops any overlap. Public domain is filtered client-side
+  // because the query slot is taken.
+  const queryParams = state.aicScoped
+    ? [
+        ['query[multi_match][query]', state.q],
+        ['query[multi_match][fields][]', 'title^5'],
+        ['query[multi_match][fields][]', 'subject_titles^3'],
+        ['query[multi_match][fields][]', 'artist_title'],
+      ]
+    : [['query[match][description]', state.q]]
   const p = new URLSearchParams([
-    ['query[multi_match][query]', state.q],
-    ['query[multi_match][fields][]', 'title^5'],
-    ['query[multi_match][fields][]', 'subject_titles^3'],
-    ['query[multi_match][fields][]', 'artist_title'],
+    ...queryParams,
     ['fields', 'id,title,artist_display,image_id,is_public_domain'],
     ['limit', String(BATCH)],
     ['page', String(page)],
   ])
   const j = await (await fetch(`https://api.artic.edu/api/v1/artworks/search?${p}`)).json()
   const data = j.data || []
-  if (data.length < BATCH) state.aicDone = true
+  if (data.length < BATCH) {
+    if (state.aicScoped) {
+      state.aicScoped = false
+      state.aicPage = 0
+    } else {
+      state.aicDone = true
+    }
+  }
   return data
     .filter(d => d.image_id && d.is_public_domain)
     .map(d => ({
@@ -211,7 +226,9 @@ async function nextMet() {
     // images and public domain are enforced on the object fetch below.
     const enc = encodeURIComponent(state.q)
     const lists = await Promise.all(
-      ['tags=true', 'title=true', 'artistOrCulture=true'].map(flag =>
+      // plain q (full-text: descriptions, provenance) is the LAST tier:
+      // its matches only surface after every scoped match is shown
+      ['tags=true', 'title=true', 'artistOrCulture=true', 'hasImages=true'].map(flag =>
         fetch(`${base}/search?${flag}&q=${enc}`)
           .then(r => r.json())
           .then(j => j.objectIDs || [])
