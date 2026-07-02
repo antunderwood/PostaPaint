@@ -142,6 +142,12 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
     .bind(token, email)
     .run()
   const link = `${origin}/api/login/verify?token=${token}`
+  // Local dev only: skip email, hand the link straight back to the browser.
+  // Safe because production traffic can never arrive with a localhost origin.
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin)) {
+    console.log(`[dev] magic link for ${email}: ${link}`)
+    return json({ ok: true, devLink: link })
+  }
   const id = await sendEmail(
     env,
     email,

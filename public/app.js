@@ -375,4 +375,9 @@ async function requestLoginLink(e) {
   }
   $('login-form').hidden = true
   $('login-done').hidden = false
+  if (j.devLink) {
+    $('login-done').replaceChildren('Local dev, no email sent. ')
+    const a = Object.assign(document.createElement('a'), { href: j.devLink, textContent: 'Sign in here' })
+    $('login-done').append(a, '.')
+  }
 }

@@ -18,7 +18,9 @@ npx wrangler d1 execute kanvagram --local --file schema.sql
 npm run dev
 ```
 
-Secrets live in `.dev.vars` (gitignored). The Turnstile test keypair always passes locally. Put a real `RESEND_API_KEY` in `.dev.vars` to test actual email delivery (the `onboarding@resend.dev` sender can only email your own Resend account address).
+Secrets live in `.dev.vars` (gitignored). The Turnstile test keypair always passes locally.
+
+On localhost no email is sent at all: after "Email me a link", the sign-in link appears directly in the dialog (and in the wrangler console). Card emails still require a real `RESEND_API_KEY` in `.dev.vars` (the `onboarding@resend.dev` sender can only email your own Resend account address); without one, the card is still created and the confirmation shows the shareable link.
 
 ## First deploy
 
