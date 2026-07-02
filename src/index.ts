@@ -62,28 +62,67 @@ async function sendEmail(
   return j.id ?? null
 }
 
-const emailFooter = (origin: string) => `
-<p style="color:#888;font-size:12px;margin-top:32px">You received this because someone entered your
-address at <a href="${origin}">postapaint</a>. If this was unwanted, reply to this email and we will
-make sure it does not happen again.</p>`
+// Email HTML rules apply: table layout, inline styles, system fonts only
+// (webfonts are stripped by most clients). Colours mirror the site:
+// exhibition green masthead, mat-white panel, vermilion button.
+const emailShell = (heading: string, bodyHtml: string, cta: { label: string; link: string }, origin: string) => `<!doctype html>
+<html>
+<body style="margin:0;padding:0;background-color:#f0efe9">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f0efe9">
+<tr><td align="center" style="padding:32px 16px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
+    <tr><td align="center" style="background-color:#24413b;padding:18px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:5px;color:#f2efe4">
+      POSTAPAINT
+    </td></tr>
+    <tr><td style="background-color:#fbfaf6;padding:36px 40px;font-family:Georgia,'Times New Roman',serif;color:#1b1b16">
+      <h1 style="margin:0 0 16px;font-size:24px;font-weight:normal;line-height:1.3">${heading}</h1>
+      ${bodyHtml}
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px">
+        <tr><td style="background-color:#c2321e;border-radius:2px">
+          <a href="${cta.link}" style="display:inline-block;padding:13px 26px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:2px;color:#fbfaf6;text-decoration:none">${cta.label.toUpperCase()}</a>
+        </td></tr>
+      </table>
+      <p style="margin:16px 0 0;font-size:13px;color:#6e6a60;word-break:break-all">Or copy this link into your browser:<br>${cta.link}</p>
+    </td></tr>
+    <tr><td style="padding:20px 40px;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#8a867c">
+      You received this because someone entered your address at
+      <a href="${origin}" style="color:#8a867c">PostaPaint</a>, a free site for sending
+      public-domain art as e-cards. If this was unwanted, reply to this email and we will
+      make sure it does not happen again.
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>`
 
-const loginEmailHtml = (link: string, origin: string) => `
-<p>Click to sign in to PostaPaint. The link is valid for 15 minutes.</p>
-<p><a href="${link}">Sign in to PostaPaint</a></p>
-<p>If you did not request this, you can ignore this email.</p>${emailFooter(origin)}`
+const loginEmailHtml = (link: string, origin: string) =>
+  emailShell(
+    'Sign in to PostaPaint',
+    `<p style="margin:0 0 12px;font-size:16px;line-height:1.6">Click the button below and you are in.
+     The link is valid for 15 minutes and works once.</p>
+     <p style="margin:0;font-size:14px;line-height:1.6;color:#6e6a60">If you did not request this,
+     you can safely ignore this email.</p>`,
+    { label: 'Sign in', link },
+    origin,
+  )
 
 // Teaser + link only: the user's message never goes in the email body,
 // which protects sender reputation from spammy user-generated content.
 // The artwork details are server-verified facts, safe to include, and
 // give the email enough legitimate specifics not to read as a bare link.
-const cardEmailHtml = (sender: string, art: Artwork, museum: string, link: string, origin: string) => `
-<p>${escapeHtml(sender)} sent you a card on PostaPaint, a small site for sharing
-public-domain art as e-cards.</p>
-<p>On the front: <em>${escapeHtml(art.title)}</em> by ${escapeHtml(art.artist)},
-from the open-access collection of ${escapeHtml(museum)}. ${escapeHtml(sender)}
-wrote you a personal note on the back.</p>
-<p><a href="${link}">Open your card</a></p>
-<p style="color:#888;font-size:13px">Or copy this link into your browser: ${link}</p>${emailFooter(origin)}`
+// Deliberately no artwork image: the card page's reveal is the moment.
+const cardEmailHtml = (sender: string, art: Artwork, museum: string, link: string, origin: string) =>
+  emailShell(
+    `${escapeHtml(sender)} sent you a card`,
+    `<p style="margin:0 0 12px;font-size:16px;line-height:1.6">On the front:
+     <em>${escapeHtml(art.title)}</em> by ${escapeHtml(art.artist)}, from the open-access
+     collection of ${escapeHtml(museum)}.</p>
+     <p style="margin:0;font-size:16px;line-height:1.6">${escapeHtml(sender)} wrote you a
+     personal note on the back.</p>`,
+    { label: 'Open your card', link },
+    origin,
+  )
 
 const cardEmailText = (sender: string, art: Artwork, museum: string, link: string) =>
   `${sender} sent you a card on PostaPaint, featuring "${art.title}" by ${art.artist} ` +
