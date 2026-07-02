@@ -116,7 +116,7 @@ button {
   letter-spacing: -0.01em;
 }
 
-.lede { color: var(--stone); max-width: 78ch; text-wrap: balance; margin: 0 0 32px; }
+.lede { color: var(--stone); text-wrap: balance; margin: 0 0 32px; }
 
 #search-form { display: flex; gap: 0; max-width: 540px; border-bottom: 1px solid var(--ink); }
 
@@ -152,8 +152,17 @@ button {
 }
 .chips::-webkit-scrollbar { display: none; }
 
+/* fade the row's right edge where it can overflow, as a swipe hint */
+@media (max-width: 900px) {
+  .chips {
+    mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
+  }
+}
+
 .chip {
-  border: 1px solid var(--hairline);
+  /* the shared dark hairline is too faint for a control's outline */
+  border: 1px solid light-dark(#e5e2da, #4a463c);
   border-radius: 999px;
   padding: 6px 14px;
   color: var(--stone);
