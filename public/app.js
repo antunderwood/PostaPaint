@@ -203,19 +203,23 @@ async function nextAic() {
 async function nextMet() {
   const base = 'https://collectionapi.metmuseum.org/public/collection/v1'
   if (state.metIds === null) {
-    // tags=true matches subject keywords (pictures OF the query), so those
-    // ids rank first; plain q matches any metadata and fills in after.
+    // Three scoped searches, most specific first: tags (pictures OF the
+    // query), title, then artistOrCulture (catches "japan", "egyptian",
+    // artist names). Plain q is deliberately absent: it matches any
+    // metadata (descriptions, provenance) and floods results with junk.
+    // hasImages is omitted because it nulls out combined with tags=true;
+    // images and public domain are enforced on the object fetch below.
     const enc = encodeURIComponent(state.q)
-    // no hasImages on the tagged call: the Met API returns null when
-    // tags=true and hasImages=true are combined
-    const [tagged, general] = await Promise.all([
-      fetch(`${base}/search?tags=true&q=${enc}`).then(r => r.json()).catch(() => ({})),
-      fetch(`${base}/search?q=${enc}&hasImages=true`).then(r => r.json()).catch(() => ({})),
-    ])
-    const t = tagged.objectIDs || []
-    const g = general.objectIDs || []
-    const ts = new Set(t)
-    state.metIds = t.concat(g.filter(id => !ts.has(id)))
+    const lists = await Promise.all(
+      ['tags=true', 'title=true', 'artistOrCulture=true'].map(flag =>
+        fetch(`${base}/search?${flag}&q=${enc}`)
+          .then(r => r.json())
+          .then(j => j.objectIDs || [])
+          .catch(() => []),
+      ),
+    )
+    const seen = new Set()
+    state.metIds = lists.flat().filter(id => !seen.has(id) && seen.add(id))
   }
   const ids = state.metIds.slice(state.metIdx, state.metIdx + BATCH)
   state.metIdx += BATCH
