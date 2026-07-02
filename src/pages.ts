@@ -35,7 +35,7 @@ ${head}
 <body>${body}</body>
 </html>`
 
-const SOURCE_NAME: Record<string, string> = {
+export const SOURCE_NAME: Record<string, string> = {
   met: 'The Metropolitan Museum of Art',
   aic: 'Art Institute of Chicago',
 }

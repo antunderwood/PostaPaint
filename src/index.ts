@@ -6,7 +6,7 @@ import {
   verifyTurnstile,
   verifyWebhook,
 } from './auth'
-import { CardRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+import { CardRow, SOURCE_NAME, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
 const USER_DAILY = 10
@@ -74,9 +74,21 @@ const loginEmailHtml = (link: string, origin: string) => `
 
 // Teaser + link only: the user's message never goes in the email body,
 // which protects sender reputation from spammy user-generated content.
-const cardEmailHtml = (sender: string, link: string, origin: string) => `
-<p>${escapeHtml(sender)} sent you an e-card featuring a work of art.</p>
-<p><a href="${link}">Open your card</a></p>${emailFooter(origin)}`
+// The artwork details are server-verified facts, safe to include, and
+// give the email enough legitimate specifics not to read as a bare link.
+const cardEmailHtml = (sender: string, art: Artwork, museum: string, link: string, origin: string) => `
+<p>${escapeHtml(sender)} sent you a card on PostaPaint, a small site for sharing
+public-domain art as e-cards.</p>
+<p>On the front: <em>${escapeHtml(art.title)}</em> by ${escapeHtml(art.artist)},
+from the open-access collection of ${escapeHtml(museum)}. ${escapeHtml(sender)}
+wrote you a personal note on the back.</p>
+<p><a href="${link}">Open your card</a></p>
+<p style="color:#888;font-size:13px">Or copy this link into your browser: ${link}</p>${emailFooter(origin)}`
+
+const cardEmailText = (sender: string, art: Artwork, museum: string, link: string) =>
+  `${sender} sent you a card on PostaPaint, featuring "${art.title}" by ${art.artist} ` +
+  `(${museum}, public domain). ${sender} wrote you a personal note on the back. ` +
+  `Open your card: ${link}`
 
 interface Artwork {
   title: string
@@ -255,12 +267,13 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     .run()
 
   const link = `${origin}/c/${id}`
+  const museum = SOURCE_NAME[source]
   const emailId = await sendEmail(
     env,
     recipientEmail,
     `${senderName} sent you a card`,
-    cardEmailHtml(senderName, link, origin),
-    `${senderName} sent you an e-card on PostaPaint. Open it: ${link}`,
+    cardEmailHtml(senderName, artwork, museum, link, origin),
+    cardEmailText(senderName, artwork, museum, link),
   )
   if (!emailId) {
     await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(id).run()
