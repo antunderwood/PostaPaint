@@ -114,22 +114,14 @@ export function cardPage(card: CardRow, origin: string): string {
   box.addEventListener('close', () => document.body.classList.remove('zoomed'))
 
   // Opening ceremony: the reveal animations sit paused behind a sealed
-  // card front; opening lifts it away and lets them play. Once per
-  // session per card: revisits go straight to the artwork.
+  // card front; opening swings it away and lets them play. A card opens
+  // like a card, every visit.
   const envelope = document.getElementById('envelope')
-  const seen = 'opened-${card.id}'
-  const unseal = () => document.querySelector('.card-view').classList.remove('sealed')
-  if (sessionStorage.getItem(seen)) {
-    envelope.remove()
-    unseal()
-  } else {
-    document.getElementById('open-card').addEventListener('click', () => {
-      sessionStorage.setItem(seen, '1')
-      unseal()
-      envelope.classList.add('opening')
-      setTimeout(() => envelope.remove(), 1000)
-    }, { once: true })
-  }
+  document.getElementById('open-card').addEventListener('click', () => {
+    document.querySelector('.card-view').classList.remove('sealed')
+    envelope.classList.add('opening')
+    setTimeout(() => envelope.remove(), 1000)
+  }, { once: true })
 })()
 </script>`,
     og,
