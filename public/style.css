@@ -85,6 +85,7 @@ button {
 }
 
 .site-header nav { display: flex; align-items: center; gap: 20px; font-size: 0.9rem; }
+.site-header nav a, .site-header nav button { white-space: nowrap; }
 .site-header nav button { text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
 .site-header nav button:hover { text-decoration-color: var(--red); }
 .site-header nav .theme-toggle { text-decoration: none; font-size: 1.05rem; line-height: 1; }
@@ -570,6 +571,17 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   .postcard { grid-template-columns: 1fr; }
   .postcard-right { border-left: none; border-top: 1px solid var(--hairline); }
   .site-header nav .me { display: none; }
+  /* history rows: status badges get their own row so titles keep space */
+  .history-item { flex-wrap: wrap; }
+  .history-meta span { white-space: normal; }
+  .history-status {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    width: 100%;
+    padding-left: 82px; /* aligns under the text, past the 64px thumb + gap */
+  }
   /* two-up gallery on phones: one giant frame per row wastes the visit */
   .grid { grid-template-columns: repeat(2, 1fr); gap: 22px 14px; }
   .frame { padding: 8px; }
