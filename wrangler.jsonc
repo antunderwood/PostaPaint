@@ -9,9 +9,7 @@
     {
       "binding": "DB",
       "database_name": "postapaint",
-      // Placeholder works for local dev. Before deploying, run
-      // `wrangler d1 create postapaint` and paste the real id here.
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "5a861f92-2475-4c49-9804-ff8f1e65df0e"
     }
   ],
   "vars": {
