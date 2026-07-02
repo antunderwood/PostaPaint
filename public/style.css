@@ -314,6 +314,57 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 .form-error { color: var(--red); font-size: 0.85rem; min-height: 1.2em; margin: 10px 0 0; }
 
+.char-count { float: right; letter-spacing: 0; color: #6e6a60; }
+.field-hint { margin: 6px 0 0; font-size: 0.75rem; color: #8a867c; }
+.deliver-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.deliver-label input { accent-color: var(--red); }
+#deliver-at { color-scheme: light; }
+
+/* preview: the recipient's gallery wall in miniature */
+.compose-preview { display: grid; grid-template-columns: 1.4fr 1fr; }
+.preview-wall {
+  background: var(--wall);
+  padding: clamp(20px, 4vw, 40px);
+  text-align: center;
+  color: var(--wall-text);
+}
+.preview-wall img {
+  max-width: 100%;
+  max-height: 280px;
+  padding: 10px;
+  background: var(--mat);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+.preview-text {
+  font-family: var(--serif-text);
+  font-style: italic;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  margin: 18px 0 0;
+  overflow-wrap: break-word;
+}
+.preview-from { text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.7rem; margin: 12px 0 0; color: rgba(242, 239, 228, 0.8); }
+.preview-actions { padding: clamp(20px, 4vw, 36px); display: flex; flex-direction: column; align-items: flex-start; gap: 14px; background: var(--paper); }
+.preview-note { margin: 0; color: var(--stone); font-size: 0.9rem; }
+.preview-actions .send { margin-top: 0; }
+
+.row-action {
+  border: 1px solid var(--hairline);
+  padding: 5px 12px;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--stone);
+}
+.row-action:hover { border-color: var(--red); color: var(--ink); }
+
+.history-actions { display: flex; gap: 8px; margin-top: 8px; }
+.inline-form { display: inline; }
+
+@media (max-width: 640px) {
+  .compose-preview { grid-template-columns: 1fr; }
+}
+
 .compose-done, .login-panel { padding: clamp(24px, 5vw, 44px); }
 .compose-done h2, .login-panel h2 { font-family: var(--serif); font-weight: 400; margin: 0 0 10px; font-size: 1.7rem; }
 .done-link-row { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; word-break: break-all; }
@@ -429,11 +480,13 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 }
 
 .card-text {
+  /* the message is the gift: give it real presence under the artwork */
   font-family: var(--serif-text);
   font-style: italic;
-  font-size: clamp(1.2rem, 2.6vw, 1.5rem);
-  line-height: 1.65;
+  font-size: clamp(1.35rem, 3vw, 1.8rem);
+  line-height: 1.6;
   margin: 0;
+  overflow-wrap: break-word;
 }
 
 .card-from {
@@ -517,6 +570,9 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   .postcard { grid-template-columns: 1fr; }
   .postcard-right { border-left: none; border-top: 1px solid var(--hairline); }
   .site-header nav .me { display: none; }
+  /* two-up gallery on phones: one giant frame per row wastes the visit */
+  .grid { grid-template-columns: repeat(2, 1fr); gap: 22px 14px; }
+  .frame { padding: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

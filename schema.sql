@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS cards (
   message         TEXT NOT NULL,
   recipient_email TEXT NOT NULL,
   resend_email_id TEXT,
-  email_status    TEXT NOT NULL DEFAULT 'sent',
+  email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed
+  deliver_at      TEXT,                          -- UTC, only for scheduled cards
+  sent_at         TEXT,                          -- when the email actually went out
   opened_at       TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -32,4 +34,6 @@ CREATE TABLE IF NOT EXISTS cards (
 CREATE INDEX IF NOT EXISTS idx_cards_created ON cards(created_at);
 CREATE INDEX IF NOT EXISTS idx_cards_user ON cards(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_cards_resend ON cards(resend_email_id);
+CREATE INDEX IF NOT EXISTS idx_cards_deliver ON cards(email_status, deliver_at);
+CREATE INDEX IF NOT EXISTS idx_cards_sent ON cards(sent_at);
 CREATE INDEX IF NOT EXISTS idx_login_tokens_email ON login_tokens(email, created_at);

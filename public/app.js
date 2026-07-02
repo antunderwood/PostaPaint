@@ -24,7 +24,12 @@ window.onTurnstileLoad = () => {
 init()
 
 async function init() {
-  me = await (await fetch('/api/me')).json()
+  try {
+    me = await (await fetch('/api/me')).json()
+  } catch {
+    // the app still browses without a session; sending will prompt sign-in
+    $('status').textContent = 'Could not reach the server. Browsing works; refresh to sign in.'
+  }
   renderNav()
   renderChips()
   if (!me.email) loadTurnstileScript()
@@ -35,7 +40,27 @@ async function init() {
     const q = $('search-input').value.trim()
     if (q) search(q)
   })
-  $('compose-form').addEventListener('submit', sendCard)
+  $('compose-form').addEventListener('submit', showPreview)
+  $('preview-send').addEventListener('click', sendCard)
+  $('preview-back').addEventListener('click', () => {
+    $('compose-preview').hidden = true
+    $('compose-form').hidden = false
+  })
+  $('message').addEventListener('input', () => {
+    const n = $('message').value.length
+    $('char-count').textContent = n > 800 ? `${n}/1000` : ''
+  })
+  $('deliver-later').addEventListener('change', () => {
+    const on = $('deliver-later').checked
+    const dt = $('deliver-at')
+    dt.hidden = !on
+    if (on && !dt.value) {
+      // default: tomorrow morning at 09:00 local
+      const d = new Date(Date.now() + 86400_000)
+      d.setHours(9, 0, 0, 0)
+      dt.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+    }
+  })
   $('login-form').addEventListener('submit', requestLoginLink)
   $('copy-link').addEventListener('click', () =>
     navigator.clipboard.writeText($('done-link').href).then(() => {
@@ -301,30 +326,58 @@ function pick(w) {
   $('compose-thumb').alt = w.title
   $('compose-caption').textContent = `${w.title} — ${w.artist}`
   $('compose-error').textContent = ''
+  $('sender').value ||= localStorage.senderName || ''
   $('compose-form').hidden = false
+  $('compose-preview').hidden = true
   $('compose-done').hidden = true
   $('compose').showModal()
 }
 
-async function sendCard(e) {
+// what the recipient will receive: whoever sends a gift should see it first
+function showPreview(e) {
   e.preventDefault()
-  const btn = e.target.querySelector('.send')
-  const err = $('compose-error')
+  if (!$('compose-form').reportValidity()) return
+  if ($('deliver-later').checked && !$('deliver-at').value) {
+    $('compose-error').textContent = 'Pick a delivery date, or untick "Send later".'
+    return
+  }
+  $('preview-img').src = selected.img
+  $('preview-img').alt = selected.title
+  $('preview-text').textContent = $('message').value
+  $('preview-from').textContent = `— ${$('sender').value}`
+  $('preview-note').textContent = $('deliver-later').checked
+    ? `To ${$('recipient').value}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    : `To ${$('recipient').value}, delivered now`
+  $('preview-error').textContent = ''
+  $('compose-form').hidden = true
+  $('compose-preview').hidden = false
+}
+
+async function sendCard() {
+  const btn = $('preview-send')
+  const err = $('preview-error')
   err.textContent = ''
   btn.disabled = true
   btn.textContent = 'Sending…'
   try {
+    const body = {
+      source: selected.source,
+      artworkId: selected.id,
+      senderName: $('sender').value,
+      message: $('message').value,
+      recipientEmail: $('recipient').value,
+    }
+    if ($('deliver-later').checked)
+      body.deliverAt = new Date($('deliver-at').value).toISOString()
     const res = await fetch('/api/cards', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        source: selected.source,
-        artworkId: selected.id,
-        senderName: $('sender').value,
-        message: $('message').value,
-        recipientEmail: $('recipient').value,
-      }),
-    })
+      body: JSON.stringify(body),
+    }).catch(() => null)
+    if (!res) {
+      err.textContent = 'Network problem. Your card was not sent; try again.'
+      return
+    }
     const j = await res.json()
     if (res.status === 401) {
       $('compose').close()
@@ -334,15 +387,40 @@ async function sendCard(e) {
       err.textContent = j.error || 'Something went wrong.'
       return
     }
-    $('compose-form').hidden = true
-    $('compose-done').hidden = false
-    $('done-recipient').textContent = $('recipient').value
+    localStorage.senderName = $('sender').value
     const link = `${location.origin}/c/${j.id}`
+    // three honest outcomes: sent, scheduled, or created-but-email-failed
+    if (j.scheduled) {
+      $('done-heading').textContent = 'Card scheduled'
+      $('done-detail').innerHTML = ''
+      $('done-detail').append(
+        `We will email ${$('recipient').value} on `,
+        Object.assign(document.createElement('strong'), {
+          textContent: new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }),
+        }),
+        '. You can cancel from Your cards until then.',
+      )
+    } else if (j.error) {
+      $('done-heading').textContent = 'Card created, but the email failed'
+      $('done-detail').textContent =
+        `We could not email ${$('recipient').value}. Retry from Your cards, or share the link below yourself.`
+    } else {
+      $('done-heading').textContent = 'Card sent'
+      $('done-detail').innerHTML = ''
+      $('done-detail').append(
+        'We emailed ',
+        Object.assign(document.createElement('strong'), { textContent: $('recipient').value }),
+        '. You can also share the link yourself:',
+      )
+    }
+    $('compose-preview').hidden = true
+    $('compose-done').hidden = false
     $('done-link').href = link
     $('done-link').textContent = link
     $('copy-link').textContent = 'Copy link'
-    if (j.error) err.textContent = j.error
     $('message').value = ''
+    $('deliver-later').checked = false
+    $('deliver-at').hidden = true
   } finally {
     btn.disabled = false
     btn.textContent = 'Send card'

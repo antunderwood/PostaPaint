@@ -14,10 +14,18 @@ const RECIPIENT_DAILY = 3
 const LOGIN_HOURLY = 3
 
 const HTML = { 'Content-Type': 'text/html; charset=utf-8' }
+// personal content: keep intermediaries and shared browser caches out of it
+const HTML_PRIVATE = { ...HTML, 'Cache-Control': 'private, no-store' }
 const BOT_RE = /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|linkedin/i
 
 const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
+  })
+
+// every third-party call gets a deadline so a hung API cannot hang us
+const TIMEOUT = () => AbortSignal.timeout(8000)
 
 const isEmail = (s: string) => s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
 
@@ -34,11 +42,12 @@ async function count(db: D1Database, sql: string, ...binds: unknown[]): Promise<
   return r?.n ?? 0
 }
 
-// Cards and login emails share the Resend 100/day budget
+// Emails actually sent today (cards use sent_at, so scheduled cards count
+// on their delivery day) share the Resend 100/day budget with logins
 const globalDaily = (db: D1Database) =>
   count(
     db,
-    `SELECT (SELECT count(*) FROM cards WHERE created_at > date('now'))
+    `SELECT (SELECT count(*) FROM cards WHERE sent_at > date('now'))
           + (SELECT count(*) FROM login_tokens WHERE created_at > date('now')) AS n`,
   )
 
@@ -49,17 +58,23 @@ async function sendEmail(
   html: string,
   text: string,
 ): Promise<string | null> {
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, html, text }),
-  })
-  if (!res.ok) {
-    console.error('resend error', res.status, await res.text())
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, html, text }),
+      signal: TIMEOUT(),
+    })
+    if (!res.ok) {
+      console.error('resend error', res.status, await res.text())
+      return null
+    }
+    const j = (await res.json()) as { id?: string }
+    return j.id ?? null
+  } catch (e) {
+    console.error('resend unreachable', e)
     return null
   }
-  const j = (await res.json()) as { id?: string }
-  return j.id ?? null
 }
 
 // Email HTML rules apply: table layout, inline styles, system fonts only
@@ -142,9 +157,19 @@ const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flyin
 // The client only ever supplies {source, artworkId}. Everything else is
 // re-fetched here and the public-domain flag is enforced server-side.
 async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
+  try {
+    return await fetchArtworkInner(source, id)
+  } catch (e) {
+    console.error('museum api error', source, id, e)
+    return null
+  }
+}
+
+async function fetchArtworkInner(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
   if (source === 'met') {
     const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`, {
       headers: MUSEUM_HEADERS,
+      signal: TIMEOUT(),
     })
     if (!res.ok) return null
     const j = (await res.json()) as {
@@ -161,7 +186,7 @@ async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork 
   }
   const res = await fetch(
     `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain`,
-    { headers: MUSEUM_HEADERS },
+    { headers: MUSEUM_HEADERS, signal: TIMEOUT() },
   )
   if (!res.ok) return null
   const j = (await res.json()) as {
@@ -193,6 +218,8 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
     return json({ error: 'Too many sign-in emails. Try again in an hour.' }, 429)
   if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
     return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
+  // opportunistic hygiene: the table would otherwise grow forever
+  await env.DB.prepare(`DELETE FROM login_tokens WHERE expires_at < datetime('now', '-1 day')`).run()
   const token = crypto.randomUUID()
   await env.DB.prepare(
     `INSERT INTO login_tokens (token, email, expires_at) VALUES (?1, ?2, datetime('now', '+15 minutes'))`,
@@ -251,6 +278,41 @@ async function me(req: Request, env: Env): Promise<Response> {
   return json({ email, sitekey: env.TURNSTILE_SITE_KEY })
 }
 
+// Send the email for an existing card row and record the outcome.
+// Shared by immediate sends, the cron dispatcher, and manual resends.
+async function dispatchCard(env: Env, card: CardRow, origin: string): Promise<boolean> {
+  const art = { title: card.artwork_title, artist: card.artwork_artist, imageUrl: card.image_url }
+  const museum = SOURCE_NAME[card.artwork_source] ?? 'the museum'
+  const link = `${origin}/c/${card.id}`
+  const emailId = await sendEmail(
+    env,
+    card.recipient_email,
+    `${card.sender_name} sent you a card`,
+    cardEmailHtml(card.sender_name, art, museum, link, origin),
+    cardEmailText(card.sender_name, art, museum, link),
+  )
+  if (!emailId) {
+    await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(card.id).run()
+    return false
+  }
+  await env.DB.prepare(
+    `UPDATE cards SET resend_email_id = ?1, email_status = 'sent', sent_at = datetime('now') WHERE id = ?2`,
+  )
+    .bind(emailId, card.id)
+    .run()
+  return true
+}
+
+// datetime-local in the browser is converted to a UTC ISO string client-side
+function parseDeliverAt(iso: string): string | { error: string } {
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return { error: 'That delivery date is not valid.' }
+  if (d.getTime() < Date.now() + 60_000) return { error: 'The delivery time must be in the future.' }
+  if (d.getTime() > Date.now() + 366 * 86400_000)
+    return { error: 'Delivery can be scheduled up to a year ahead.' }
+  return d.toISOString().slice(0, 19).replace('T', ' ')
+}
+
 async function createCard(req: Request, env: Env, origin: string): Promise<Response> {
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
   if (!uid) return json({ error: 'Sign in to send cards.' }, 401)
@@ -260,6 +322,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     senderName?: string
     message?: string
     recipientEmail?: string
+    deliverAt?: string
   }>(req)
   const source = body?.source
   const artworkId = String(body?.artworkId ?? '')
@@ -273,6 +336,12 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   if (!message || message.length > 1000)
     return json({ error: 'A message is required (1,000 characters max).' }, 400)
   if (!isEmail(recipientEmail)) return json({ error: 'Enter a valid recipient email address.' }, 400)
+  let deliverAt: string | null = null
+  if (body?.deliverAt) {
+    const parsed = parseDeliverAt(body.deliverAt)
+    if (typeof parsed !== 'string') return json({ error: parsed.error }, 400)
+    deliverAt = parsed
+  }
 
   if (
     (await count(
@@ -290,7 +359,9 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     )) >= RECIPIENT_DAILY
   )
     return json({ error: 'That recipient has already received several cards today.' }, 429)
-  if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
+  // scheduled cards consume the email budget on their delivery day (the
+  // cron dispatcher enforces it), so only immediate sends are checked here
+  if (!deliverAt && (await globalDaily(env.DB)) >= GLOBAL_DAILY)
     return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
 
   const artwork = await fetchArtwork(source, artworkId)
@@ -299,27 +370,52 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const id = crypto.randomUUID()
   await env.DB.prepare(
     `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
-                        image_url, sender_name, message, recipient_email)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+                        image_url, sender_name, message, recipient_email, email_status, deliver_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
   )
-    .bind(id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl, senderName, message, recipientEmail)
+    .bind(
+      id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
+      senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
+    )
     .run()
 
-  const link = `${origin}/c/${id}`
-  const museum = SOURCE_NAME[source]
-  const emailId = await sendEmail(
-    env,
-    recipientEmail,
-    `${senderName} sent you a card`,
-    cardEmailHtml(senderName, artwork, museum, link, origin),
-    cardEmailText(senderName, artwork, museum, link),
-  )
-  if (!emailId) {
-    await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(id).run()
-    return json({ id, error: 'The card was created but the email could not be sent. You can share the link yourself.' }, 502)
-  }
-  await env.DB.prepare(`UPDATE cards SET resend_email_id = ?1 WHERE id = ?2`).bind(emailId, id).run()
+  if (deliverAt) return json({ id, scheduled: true, deliverAt })
+
+  const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(id).first<CardRow>()
+  if (!(await dispatchCard(env, card!, origin)))
+    return json(
+      { id, error: 'The card was created but the email could not be sent. You can retry from Your cards, or share the link yourself.' },
+      502,
+    )
   return json({ id })
+}
+
+async function resendCard(req: Request, env: Env, id: string, origin: string): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in first.' }, 401)
+  const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1 AND user_id = ?2`)
+    .bind(id, uid)
+    .first<CardRow>()
+  if (!card) return json({ error: 'Card not found.' }, 404)
+  if (card.email_status !== 'failed' && card.email_status !== 'bounced')
+    return json({ error: 'This card does not need resending.' }, 400)
+  if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
+    return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
+  if (!(await dispatchCard(env, card, origin)))
+    return json({ error: 'The email could not be sent. Try again later.' }, 502)
+  return json({ ok: true })
+}
+
+async function cancelCard(req: Request, env: Env, id: string): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in first.' }, 401)
+  const r = await env.DB.prepare(
+    `DELETE FROM cards WHERE id = ?1 AND user_id = ?2 AND email_status = 'scheduled'`,
+  )
+    .bind(id, uid)
+    .run()
+  if (!r.meta.changes) return json({ error: 'Only scheduled cards can be cancelled.' }, 400)
+  return json({ ok: true })
 }
 
 async function cardView(req: Request, env: Env, id: string, origin: string): Promise<Response> {
@@ -333,7 +429,7 @@ async function cardView(req: Request, env: Env, id: string, origin: string): Pro
       .bind(id)
       .run()
   }
-  return new Response(cardPage(card, origin), { headers: HTML })
+  return new Response(cardPage(card, origin), { headers: HTML_PRIVATE })
 }
 
 async function history(req: Request, env: Env): Promise<Response> {
@@ -348,7 +444,7 @@ async function history(req: Request, env: Env): Promise<Response> {
   )
     .bind(uid)
     .all<CardRow>()
-  return new Response(historyPage(results, user.email), { headers: HTML })
+  return new Response(historyPage(results, user.email), { headers: HTML_PRIVATE })
 }
 
 async function webhook(req: Request, env: Env): Promise<Response> {
@@ -364,10 +460,28 @@ async function webhook(req: Request, env: Env): Promise<Response> {
     } as Record<string, string>
   )[evt.type ?? '']
   if (status && evt.data?.email_id)
-    await env.DB.prepare(`UPDATE cards SET email_status = ?1 WHERE resend_email_id = ?2`)
+    // webhooks can arrive out of order: never downgrade a terminal
+    // bounce/complaint back to delivered
+    await env.DB.prepare(
+      `UPDATE cards SET email_status = ?1
+       WHERE resend_email_id = ?2 AND email_status NOT IN ('bounced', 'complained')`,
+    )
       .bind(status, evt.data.email_id)
       .run()
   return json({ ok: true })
+}
+
+// Cron dispatcher for scheduled cards. Respects the daily email budget;
+// anything over the cap stays scheduled and goes out on a later tick.
+async function dispatchDue(env: Env): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM cards WHERE email_status = 'scheduled' AND deliver_at <= datetime('now')
+     ORDER BY deliver_at LIMIT 20`,
+  ).all<CardRow>()
+  for (const card of results) {
+    if ((await globalDaily(env.DB)) >= GLOBAL_DAILY) break
+    await dispatchCard(env, card, env.APP_ORIGIN)
+  }
 }
 
 export default {
@@ -378,9 +492,18 @@ export default {
       if (p === '/api/login' && req.method === 'POST') return await login(req, env, url.origin)
       if (p === '/api/login/verify') return await loginVerify(env, url)
       if (p === '/api/logout' && req.method === 'POST')
-        return new Response(null, { status: 204, headers: { 'Set-Cookie': clearSessionCookie() } })
+        // 303 works for both fetch() calls and plain form posts
+        return new Response(null, {
+          status: 303,
+          headers: { Location: '/', 'Set-Cookie': clearSessionCookie() },
+        })
       if (p === '/api/me') return await me(req, env)
       if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
+      const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel)$/)
+      if (action && req.method === 'POST')
+        return action[2] === 'resend'
+          ? await resendCard(req, env, action[1], url.origin)
+          : await cancelCard(req, env, action[1])
       if (p === '/api/webhooks/resend' && req.method === 'POST') return await webhook(req, env)
       if (p.startsWith('/c/')) return await cardView(req, env, p.slice(3), url.origin)
       if (p === '/history') return await history(req, env)
@@ -389,5 +512,9 @@ export default {
       console.error(e)
       return json({ error: 'Something went wrong.' }, 500)
     }
+  },
+
+  async scheduled(_controller, env): Promise<void> {
+    await dispatchDue(env)
   },
 } satisfies ExportedHandler<Env>

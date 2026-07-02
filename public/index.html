@@ -7,6 +7,10 @@
 <meta name="description" content="Send free e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago.">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
+<meta property="og:title" content="PostaPaint — send a masterpiece">
+<meta property="og:description" content="Free e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago.">
+<meta property="og:image" content="https://postapaint.flying-ant.uk/og.png">
+<meta property="og:type" content="website">
 <script>const t = localStorage.theme; if (t) document.documentElement.dataset.theme = t</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,8 +47,9 @@
   <form id="compose-form" novalidate>
     <div class="postcard">
       <div class="postcard-left">
-        <label class="field-label" for="message">Your message</label>
+        <label class="field-label" for="message">Your message <span id="char-count" class="char-count" aria-hidden="true"></span></label>
         <textarea id="message" required maxlength="1000" rows="8" placeholder="Dear…"></textarea>
+        <p class="field-hint">Your note stays private: it appears only on the card, never in the email.</p>
         <label class="field-label" for="sender">From</label>
         <input id="sender" required maxlength="100" placeholder="Your name" autocomplete="name">
       </div>
@@ -55,14 +60,29 @@
         <p class="compose-caption" id="compose-caption"></p>
         <label class="field-label" for="recipient">To</label>
         <input id="recipient" type="email" required placeholder="name@example.com" autocomplete="email">
-        <button class="send" type="submit">Send card</button>
+        <label class="field-label deliver-label"><input type="checkbox" id="deliver-later"> Send later</label>
+        <input type="datetime-local" id="deliver-at" hidden aria-label="Delivery date and time">
+        <button class="send" type="submit">Preview card</button>
         <p class="form-error" id="compose-error" role="alert"></p>
       </div>
     </div>
   </form>
+  <div id="compose-preview" class="compose-preview" hidden>
+    <div class="preview-wall">
+      <img id="preview-img" alt="">
+      <p class="preview-text" id="preview-text"></p>
+      <p class="preview-from" id="preview-from"></p>
+    </div>
+    <div class="preview-actions">
+      <p class="preview-note" id="preview-note"></p>
+      <button type="button" class="send" id="preview-send">Send card</button>
+      <button type="button" class="row-action" id="preview-back">Edit</button>
+      <p class="form-error" id="preview-error" role="alert"></p>
+    </div>
+  </div>
   <div id="compose-done" class="compose-done" hidden>
-    <h2>Card sent</h2>
-    <p>We emailed <strong id="done-recipient"></strong>. You can also share the link yourself:</p>
+    <h2 id="done-heading">Card sent</h2>
+    <p id="done-detail"></p>
     <p class="done-link-row"><a id="done-link" href="/"></a><button id="copy-link" type="button">Copy link</button></p>
     <button type="button" class="send" data-close="compose">Done</button>
   </div>

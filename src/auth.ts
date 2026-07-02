@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database
   TURNSTILE_SITE_KEY: string
+  APP_ORIGIN: string
   EMAIL_FROM: string
   RESEND_API_KEY: string
   TURNSTILE_SECRET_KEY: string
@@ -66,13 +67,18 @@ export async function verifyTurnstile(
   form.set('secret', secret)
   form.set('response', token)
   if (ip) form.set('remoteip', ip)
-  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    body: form,
-  })
-  if (!res.ok) return false
-  const j = (await res.json()) as { success?: boolean }
-  return j.success === true
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) return false
+    const j = (await res.json()) as { success?: boolean }
+    return j.success === true
+  } catch {
+    return false
+  }
 }
 
 // Resend webhooks use Svix signatures: HMAC-SHA256 over "id.timestamp.body",

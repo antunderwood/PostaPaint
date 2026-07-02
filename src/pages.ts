@@ -8,7 +8,10 @@ export interface CardRow {
   sender_name: string
   message: string
   recipient_email: string
+  resend_email_id?: string | null
   email_status: string
+  deliver_at: string | null
+  sent_at: string | null
   opened_at: string | null
   created_at: string
 }
@@ -49,8 +52,8 @@ export function cardPage(card: CardRow, origin: string): string {
   const title = `${card.sender_name} sent you a card`
   const og = `
 <meta property="og:title" content="${escapeHtml(title)}">
-<meta property="og:description" content="${escapeHtml(`${card.artwork_title} — ${card.artwork_artist}`)}">
-<meta property="og:image" content="${escapeHtml(card.image_url)}">
+<meta property="og:description" content="A personal note is waiting on the back.">
+<meta property="og:image" content="${escapeHtml(`${origin}/og.png`)}">
 <meta property="og:url" content="${escapeHtml(`${origin}/c/${card.id}`)}">
 <meta property="og:type" content="website">`
   // AIC images are IIIF, so the lightbox can request double resolution
@@ -102,21 +105,41 @@ export function cardPage(card: CardRow, origin: string): string {
   )
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// "2026-07-02 09:30:00" -> "2 Jul 2026"
+const friendlyDate = (sqlite: string) => {
+  const [y, m, d] = sqlite.slice(0, 10).split('-')
+  return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`
+}
+
 export function historyPage(cards: CardRow[], email: string): string {
   const rows = cards
     .map(c => {
-      const status = c.email_status === 'failed' ? 'not sent' : c.email_status
+      const scheduled = c.email_status === 'scheduled'
+      const statusLabel = scheduled
+        ? `scheduled for ${friendlyDate(c.deliver_at ?? '')}`
+        : c.email_status === 'failed'
+          ? 'not sent'
+          : c.email_status
+      const actions = [
+        `<button class="row-action" data-copy="/c/${c.id}">Copy link</button>`,
+        c.email_status === 'failed' || c.email_status === 'bounced'
+          ? `<button class="row-action" data-resend="${c.id}">Send again</button>`
+          : '',
+        scheduled ? `<button class="row-action" data-cancel="${c.id}">Cancel</button>` : '',
+      ].join('')
       return `
   <li class="history-item">
     <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="" loading="lazy"></a>
     <div class="history-meta">
       <strong>${escapeHtml(c.recipient_email)}</strong>
       <span>${escapeHtml(c.artwork_title)}</span>
-      <span class="history-date">${escapeHtml(c.created_at.slice(0, 10))}</span>
+      <span class="history-date">${friendlyDate(c.created_at)}</span>
+      <span class="history-actions">${actions}</span>
     </div>
     <div class="history-status">
-      <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(status)}</span>
-      <span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'opened' : 'not opened yet'}</span>
+      <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(statusLabel)}</span>
+      ${scheduled ? '' : `<span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'card viewed' : 'not viewed yet'}</span>`}
     </div>
   </li>`
     })
@@ -126,12 +149,34 @@ export function historyPage(cards: CardRow[], email: string): string {
     `
 <header class="site-header">
   <a class="wordmark" href="/">postapaint</a>
-  <nav><span class="me">${escapeHtml(email)}</span></nav>
+  <nav>
+    <a href="/">Send a card</a>
+    <span class="me">${escapeHtml(email)}</span>
+    <form method="post" action="/api/logout" class="inline-form"><button>Sign out</button></form>
+  </nav>
 </header>
 <main class="history">
   <h1>Your cards</h1>
   ${cards.length ? `<ul class="history-list">${rows}</ul>` : '<p class="empty">No cards yet. <a href="/">Send your first one.</a></p>'}
-</main>`,
+</main>
+<script>
+document.querySelectorAll('.row-action').forEach(b => b.addEventListener('click', async () => {
+  if (b.dataset.copy) {
+    await navigator.clipboard.writeText(location.origin + b.dataset.copy)
+    b.textContent = 'Copied'
+    return
+  }
+  const id = b.dataset.resend || b.dataset.cancel
+  const verb = b.dataset.resend ? 'resend' : 'cancel'
+  b.disabled = true
+  const res = await fetch('/api/cards/' + id + '/' + verb, { method: 'POST' }).catch(() => null)
+  if (res && res.ok) location.reload()
+  else {
+    b.disabled = false
+    b.textContent = 'Failed, retry?'
+  }
+}))
+</script>`,
   )
 }
 

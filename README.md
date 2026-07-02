@@ -6,19 +6,28 @@ Send e-cards of public-domain artworks from The Metropolitan Museum of Art and t
 
 - Browse and search happen in the browser, straight against the museum APIs (both are CORS-open and keyless).
 - Sending requires signing in with an email magic link, no passwords.
+- Senders preview the exact card before it goes, and can schedule delivery up to a year ahead ("Send later"); a 15-minute cron dispatches due cards.
 - The recipient gets a short email with a link to a hosted card page; the message never goes in the email body.
-- "Opened" is tracked by the first human view of the card page (no tracking pixel); delivery status arrives via Resend webhooks.
-- Abuse limits: 3 sign-in emails per address per hour, 10 cards per user per day, 3 cards per recipient per day, and a global cap of 90 emails per day (the Resend free tier allows 100).
+- "Viewed" is tracked by the first human view of the card page (no tracking pixel); delivery status arrives via Resend webhooks. Failed or bounced cards can be resent from Your cards; scheduled ones can be cancelled.
+- Abuse limits: 3 sign-in emails per address per hour, 10 cards per user per day, 3 cards per recipient per day, and a global cap of 90 emails per day (the Resend free tier allows 100; scheduled cards count on their delivery day).
 
 ## Local development
 
 ```sh
 npm install --ignore-scripts
+cp .dev.vars.example .dev.vars
 npx wrangler d1 execute postapaint --local --file schema.sql
 npm run dev
+npm test         # session cookie + webhook signature + escaping tests
 ```
 
 Secrets live in `.dev.vars` (gitignored). The Turnstile test keypair always passes locally.
+
+To test the scheduled-card dispatcher locally (`npm run dev` enables it):
+
+```sh
+curl "http://localhost:8787/__scheduled?cron=*/15+*+*+*+*"
+```
 
 On localhost no email is sent at all: after "Email me a link", the sign-in link appears directly in the dialog (and in the wrangler console). Card emails still require a real `RESEND_API_KEY` in `.dev.vars` (the `onboarding@resend.dev` sender can only email your own Resend account address); without one, the card is still created and the confirmation shows the shareable link.
 
@@ -38,6 +47,10 @@ On localhost no email is sent at all: after "Email me a link", the sign-in link 
    - **Resend**: verify your domain (SPF + DKIM DNS records), update `EMAIL_FROM` in `wrangler.jsonc`, and add a webhook pointing at `https://<your-host>/api/webhooks/resend` for the delivered/bounced/complained events. Add a DMARC TXT record on the domain.
    - **Turnstile**: create a widget for your production hostname and put the sitekey in `wrangler.jsonc` (`TURNSTILE_SITE_KEY`); the secret goes in via `wrangler secret put`.
    - **CI/CD**: push the repo to GitHub, then connect it to the Worker in the Cloudflare dashboard (Workers Builds). Every push to `main` deploys.
+
+## Migrations
+
+`schema.sql` is the complete schema for fresh databases. Existing databases apply the numbered files in `migrations/` once each, oldest first (locally via `npx wrangler d1 execute postapaint --local --file migrations/....sql`, in production via the D1 console or `--remote`).
 
 ## Notes
 

@@ -5,6 +5,10 @@
   "assets": {
     "directory": "public"
   },
+  "triggers": {
+    // dispatches scheduled cards
+    "crons": ["*/15 * * * *"]
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -16,6 +20,9 @@
     // Production Turnstile sitekey (the always-pass test pair still
     // applies in local dev via .dev.vars)
     "TURNSTILE_SITE_KEY": "0x4AAAAAADuiI4G3ZPVTcRtK",
+    // Absolute origin used in emails sent by the cron dispatcher,
+    // where there is no incoming request to derive it from
+    "APP_ORIGIN": "https://postapaint.flying-ant.uk",
     // Sender domain mail.flying-ant.uk is verified in Resend
     "EMAIL_FROM": "PostaPaint <cards@mail.flying-ant.uk>"
   }
