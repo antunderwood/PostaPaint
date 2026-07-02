@@ -53,12 +53,16 @@ export function cardPage(card: CardRow, origin: string): string {
 <meta property="og:image" content="${escapeHtml(card.image_url)}">
 <meta property="og:url" content="${escapeHtml(`${origin}/c/${card.id}`)}">
 <meta property="og:type" content="website">`
+  // AIC images are IIIF, so the lightbox can request double resolution
+  const bigImage = card.image_url.replace('/843,/', '/1686,/')
   return layout(
     title,
     `
 <main class="card-view">
   <figure class="card-art">
-    <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}">
+    <button class="art-zoom" aria-label="View the artwork larger">
+      <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}">
+    </button>
     <figcaption>
       <cite>${escapeHtml(card.artwork_title)}</cite>
       <span>${escapeHtml(card.artwork_artist)}</span>
@@ -73,7 +77,27 @@ export function cardPage(card: CardRow, origin: string): string {
     <a class="wordmark" href="/">postapaint</a>
     <span>send your own card, free</span>
   </footer>
-</main>`,
+</main>
+<dialog id="lightbox" class="lightbox" aria-label="${escapeHtml(card.artwork_title)}, enlarged">
+  <img src="${escapeHtml(bigImage)}" alt="${escapeHtml(card.artwork_title)}">
+</dialog>
+<script>
+(() => {
+  const box = document.getElementById('lightbox')
+  // body.zoomed hands the view-transition-name from the framed image to
+  // the lightbox image, so the browser morphs one into the other
+  const swap = open => {
+    document.body.classList.toggle('zoomed', open)
+    open ? box.showModal() : box.close()
+  }
+  const go = open =>
+    document.startViewTransition ? document.startViewTransition(() => swap(open)) : swap(open)
+  document.querySelector('.art-zoom').addEventListener('click', () => go(true))
+  box.addEventListener('click', () => go(false))
+  box.addEventListener('cancel', e => { e.preventDefault(); go(false) })
+  box.addEventListener('close', () => document.body.classList.remove('zoomed'))
+})()
+</script>`,
     og,
   )
 }

@@ -348,6 +348,56 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 .card-art { margin: 0; max-width: min(680px, 94vw); text-align: center; }
 
+.art-zoom {
+  display: block;
+  padding: 0;
+  margin: 0 auto;
+  cursor: zoom-in;
+}
+
+/* the framed image morphs into the lightbox image via view transitions;
+   body.zoomed hands the transition name over while the lightbox is open */
+.art-zoom img { view-transition-name: artwork; }
+body.zoomed .art-zoom img { view-transition-name: none; }
+
+.lightbox {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  display: none;
+  place-items: center;
+  cursor: zoom-out;
+}
+.lightbox[open] { display: grid; }
+.lightbox::backdrop { background: rgba(9, 14, 12, 0.88); }
+.lightbox img {
+  /* explicit viewport-minus-margin bounds: percentage max-height does not
+     resolve reliably against a centred grid cell */
+  max-width: calc(100vw - 8vw);
+  max-height: calc(100dvh - 8vh);
+  view-transition-name: artwork;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+::view-transition-group(artwork) {
+  animation-duration: 0.45s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
 .card-art img {
   display: block;
   margin: 0 auto;
