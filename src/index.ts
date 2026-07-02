@@ -86,7 +86,7 @@ const emailShell = (heading: string, bodyHtml: string, cta: { label: string; lin
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f0efe9">
 <tr><td align="center" style="padding:32px 16px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
-    <tr><td align="center" style="background-color:#24413b;padding:18px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:5px;color:#f2efe4">
+    <tr><td align="center" style="background-color:#161513;padding:18px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:5px;color:#ebe8dd">
       POSTAPAINT
     </td></tr>
     <tr><td style="background-color:#fbfaf6;padding:36px 40px;font-family:Georgia,'Times New Roman',serif;color:#1b1b16">

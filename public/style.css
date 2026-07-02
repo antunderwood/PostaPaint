@@ -10,8 +10,9 @@
   --stone: light-dark(#6e6a60, #a39e90);
   --hairline: light-dark(#e5e2da, #2e2c27);
   --mat: #fbfaf6;
-  --wall: #24413b;
-  --wall-text: #f2efe4;
+  /* the card wall IS the dark-mode palette: one family everywhere */
+  --wall: #161513;
+  --wall-text: #ebe8dd;
   --red: light-dark(#c2321e, #d64831);
   --serif: 'Libre Caslon Display', Georgia, serif;
   --serif-text: 'Libre Caslon Text', Georgia, serif;
@@ -429,7 +430,7 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   cursor: zoom-out;
 }
 .lightbox[open] { display: grid; }
-.lightbox::backdrop { background: rgba(9, 14, 12, 0.88); }
+.lightbox::backdrop { background: rgba(12, 11, 9, 0.9); }
 .lightbox img {
   /* explicit viewport-minus-margin bounds: percentage max-height does not
      resolve reliably against a centred grid cell */
