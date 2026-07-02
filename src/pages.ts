@@ -61,7 +61,20 @@ export function cardPage(card: CardRow, origin: string): string {
   return layout(
     title,
     `
-<main class="card-view">
+<div class="envelope" id="envelope">
+  <button class="card-front" id="open-card">
+    <span class="envelope-eyebrow">postapaint</span>
+    <span class="envelope-title">You've been sent<br>a masterpiece</span>
+    <span class="envelope-from">from ${escapeHtml(card.sender_name)}</span>
+    <span class="seal">Open</span>
+  </button>
+</div>
+<noscript><style>
+.envelope { display: none; }
+.card-view.sealed .card-art img, .card-view.sealed figcaption,
+.card-view.sealed .card-message, .card-view.sealed .card-footer { animation-play-state: running !important; }
+</style></noscript>
+<main class="card-view sealed">
   <figure class="card-art">
     <button class="art-zoom" aria-label="View the artwork larger">
       <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}">
@@ -99,6 +112,24 @@ export function cardPage(card: CardRow, origin: string): string {
   box.addEventListener('click', () => go(false))
   box.addEventListener('cancel', e => { e.preventDefault(); go(false) })
   box.addEventListener('close', () => document.body.classList.remove('zoomed'))
+
+  // Opening ceremony: the reveal animations sit paused behind a sealed
+  // card front; opening lifts it away and lets them play. Once per
+  // session per card: revisits go straight to the artwork.
+  const envelope = document.getElementById('envelope')
+  const seen = 'opened-${card.id}'
+  const unseal = () => document.querySelector('.card-view').classList.remove('sealed')
+  if (sessionStorage.getItem(seen)) {
+    envelope.remove()
+    unseal()
+  } else {
+    document.getElementById('open-card').addEventListener('click', () => {
+      sessionStorage.setItem(seen, '1')
+      unseal()
+      envelope.classList.add('opening')
+      setTimeout(() => envelope.remove(), 800)
+    }, { once: true })
+  }
 })()
 </script>`,
     og,

@@ -522,6 +522,83 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   to { opacity: 1; transform: none; }
 }
 
+/* ---------- opening ceremony ----------
+   The reveal waits, paused, behind a sealed card front; opening lifts
+   the front away and the lights come up. */
+
+.card-view.sealed .card-art img,
+.card-view.sealed .card-art figcaption,
+.card-view.sealed .card-message,
+.card-view.sealed .card-footer { animation-play-state: paused; }
+
+.envelope {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--wall);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  transition: opacity 0.45s ease 0.3s;
+}
+
+.card-front {
+  background: var(--mat);
+  color: #1b1b16;
+  padding: clamp(36px, 7vw, 64px) clamp(28px, 8vw, 80px);
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  transform: rotate(-1.5deg);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.75s cubic-bezier(0.5, 0, 0.3, 1), opacity 0.6s ease 0.15s;
+}
+.card-front:hover .seal { background: #a52a18; }
+
+.envelope-eyebrow {
+  font-stretch: 125%;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  font-size: 0.7rem;
+  color: var(--red);
+}
+.envelope-title {
+  font-family: var(--serif);
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  line-height: 1.15;
+}
+.envelope-from {
+  font-family: var(--serif-text);
+  font-style: italic;
+  font-size: 1rem;
+  color: #6e6a60;
+}
+.seal {
+  margin-top: 14px;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fbfaf6;
+  display: grid;
+  place-items: center;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(27, 27, 22, 0.35);
+  transition: background 0.15s;
+}
+
+.envelope.opening { opacity: 0; pointer-events: none; }
+.envelope.opening .card-front {
+  transform: translateY(-120vh) rotate(-7deg);
+  opacity: 0.9;
+}
+
 /* ---------- history ---------- */
 
 .history { max-width: 860px; margin: 0 auto; padding: 40px clamp(16px, 4vw, 48px); }
