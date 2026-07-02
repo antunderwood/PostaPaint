@@ -127,7 +127,7 @@ export function cardPage(card: CardRow, origin: string): string {
       sessionStorage.setItem(seen, '1')
       unseal()
       envelope.classList.add('opening')
-      setTimeout(() => envelope.remove(), 800)
+      setTimeout(() => envelope.remove(), 1000)
     }, { once: true })
   }
 })()
