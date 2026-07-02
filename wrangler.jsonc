@@ -16,9 +16,7 @@
     // Production Turnstile sitekey (the always-pass test pair still
     // applies in local dev via .dev.vars)
     "TURNSTILE_SITE_KEY": "0x4AAAAAADuiI4G3ZPVTcRtK",
-    // Replace with e.g. "Postapaint <cards@yourdomain.com>" once the
-    // domain is verified in Resend. onboarding@resend.dev only sends
-    // to your own Resend account email.
-    "EMAIL_FROM": "Postapaint <onboarding@resend.dev>"
+    // Sender domain mail.flying-ant.uk is verified in Resend
+    "EMAIL_FROM": "PostaPaint <cards@mail.flying-ant.uk>"
   }
 }

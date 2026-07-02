@@ -1,4 +1,4 @@
-# Postapaint
+# PostaPaint
 
 Send e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago. One Cloudflare Worker (static assets + API), D1 for storage, Resend for email, Turnstile against bots. Zero runtime dependencies.
 

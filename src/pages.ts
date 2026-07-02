@@ -95,7 +95,7 @@ export function historyPage(cards: CardRow[], email: string): string {
     })
     .join('')
   return layout(
-    'Your cards — Postapaint',
+    'Your cards — PostaPaint',
     `
 <header class="site-header">
   <a class="wordmark" href="/">postapaint</a>
@@ -110,12 +110,12 @@ export function historyPage(cards: CardRow[], email: string): string {
 
 export const messagePage = (title: string, text: string) =>
   layout(
-    `${title} — Postapaint`,
+    `${title} — PostaPaint`,
     `
 <main class="notice">
   <h1>${escapeHtml(title)}</h1>
   <p>${escapeHtml(text)}</p>
-  <p><a href="/">Back to Postapaint</a></p>
+  <p><a href="/">Back to PostaPaint</a></p>
 </main>`,
   )
 

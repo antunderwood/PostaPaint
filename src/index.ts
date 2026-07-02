@@ -68,8 +68,8 @@ address at <a href="${origin}">postapaint</a>. If this was unwanted, reply to th
 make sure it does not happen again.</p>`
 
 const loginEmailHtml = (link: string, origin: string) => `
-<p>Click to sign in to Postapaint. The link is valid for 15 minutes.</p>
-<p><a href="${link}">Sign in to Postapaint</a></p>
+<p>Click to sign in to PostaPaint. The link is valid for 15 minutes.</p>
+<p><a href="${link}">Sign in to PostaPaint</a></p>
 <p>If you did not request this, you can ignore this email.</p>${emailFooter(origin)}`
 
 // Teaser + link only: the user's message never goes in the email body,
@@ -134,7 +134,7 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
   if (recent >= LOGIN_HOURLY)
     return json({ error: 'Too many sign-in emails. Try again in an hour.' }, 429)
   if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
-    return json({ error: 'Postapaint reached its daily email limit. Please come back tomorrow.' }, 429)
+    return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
   const token = crypto.randomUUID()
   await env.DB.prepare(
     `INSERT INTO login_tokens (token, email, expires_at) VALUES (?1, ?2, datetime('now', '+15 minutes'))`,
@@ -151,9 +151,9 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
   const id = await sendEmail(
     env,
     email,
-    'Sign in to Postapaint',
+    'Sign in to PostaPaint',
     loginEmailHtml(link, origin),
-    `Sign in to Postapaint (link valid for 15 minutes): ${link}`,
+    `Sign in to PostaPaint (link valid for 15 minutes): ${link}`,
   )
   if (!id) return json({ error: 'Could not send the sign-in email. Try again later.' }, 502)
   return json({ ok: true })
@@ -233,7 +233,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   )
     return json({ error: 'That recipient has already received several cards today.' }, 429)
   if ((await globalDaily(env.DB)) >= GLOBAL_DAILY)
-    return json({ error: 'Postapaint reached its daily email limit. Please come back tomorrow.' }, 429)
+    return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
 
   const artwork = await fetchArtwork(source, artworkId)
   if (!artwork) return json({ error: 'Artwork not found or not in the public domain.' }, 400)
@@ -253,7 +253,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     recipientEmail,
     `${senderName} sent you a card`,
     cardEmailHtml(senderName, link, origin),
-    `${senderName} sent you an e-card on Postapaint. Open it: ${link}`,
+    `${senderName} sent you an e-card on PostaPaint. Open it: ${link}`,
   )
   if (!emailId) {
     await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(id).run()

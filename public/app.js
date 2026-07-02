@@ -1,4 +1,4 @@
-/* Postapaint browse + compose. Museum APIs are CORS-open, so the browser
+/* PostaPaint browse + compose. Museum APIs are CORS-open, so the browser
    searches them directly; the Worker only ever sees {source, artworkId}. */
 
 const $ = id => document.getElementById(id)
