@@ -84,11 +84,17 @@ interface Artwork {
   imageUrl: string
 }
 
+// Workers fetch sends no User-Agent by default and the AIC API 403s
+// UA-less requests (their docs ask consumers to identify themselves)
+const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flying-ant.uk)' }
+
 // The client only ever supplies {source, artworkId}. Everything else is
 // re-fetched here and the public-domain flag is enforced server-side.
 async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
   if (source === 'met') {
-    const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)
+    const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`, {
+      headers: MUSEUM_HEADERS,
+    })
     if (!res.ok) return null
     const j = (await res.json()) as {
       isPublicDomain?: boolean
@@ -104,6 +110,7 @@ async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork 
   }
   const res = await fetch(
     `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain`,
+    { headers: MUSEUM_HEADERS },
   )
   if (!res.ok) return null
   const j = (await res.json()) as {
