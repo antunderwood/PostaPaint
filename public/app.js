@@ -2,7 +2,7 @@
    searches them directly; the Worker only ever sees {source, artworkId}. */
 
 const $ = id => document.getElementById(id)
-const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'moonlight', 'garden', 'music']
+const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonlight', 'garden', 'music', 'birds', 'winter', 'dance', 'mountains', 'japan']
 
 let me = { email: null, sitekey: '' }
 let selected = null
@@ -51,9 +51,29 @@ async function init() {
   io.observe($('sentinel'))
 }
 
+function themeToggle() {
+  const isDark = () =>
+    (document.documentElement.dataset.theme ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'
+  const b = Object.assign(document.createElement('button'), { className: 'theme-toggle' })
+  b.setAttribute('aria-label', 'Toggle dark mode')
+  const paint = () => {
+    b.textContent = isDark() ? '☀' : '☾'
+    b.title = isDark() ? 'Lights on' : 'Lights off'
+  }
+  b.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    localStorage.theme = next
+    paint()
+  })
+  paint()
+  return b
+}
+
 function renderNav() {
   const nav = $('nav')
-  nav.replaceChildren()
+  nav.replaceChildren(themeToggle())
   if (me.email) {
     const hist = Object.assign(document.createElement('a'), { href: '/history', textContent: 'Your cards' })
     const who = Object.assign(document.createElement('span'), { className: 'me', textContent: me.email })

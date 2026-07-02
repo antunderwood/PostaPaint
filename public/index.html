@@ -7,6 +7,7 @@
 <meta name="description" content="Send free e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago.">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
+<script>const t = localStorage.theme; if (t) document.documentElement.dataset.theme = t</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,7 +25,7 @@
   <section class="hero">
     <p class="eyebrow">Public-domain art, delivered as a card</p>
     <h1>Send a masterpiece.</h1>
-    <p class="lede">Choose a work from The Metropolitan Museum of Art or the Art Institute of Chicago, write a note, and we email your recipient a card. Free, no strings.</p>
+    <p class="lede">Choose a work from The&nbsp;Metropolitan&nbsp;Museum&nbsp;of&nbsp;Art or the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, write a note, and we email your recipient a card. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
       <button type="submit">Search</button>
