@@ -13,9 +13,9 @@
     }
   ],
   "vars": {
-    // Turnstile test sitekey (always passes). Replace with the real
-    // sitekey from the Cloudflare dashboard before deploying.
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    // Production Turnstile sitekey (the always-pass test pair still
+    // applies in local dev via .dev.vars)
+    "TURNSTILE_SITE_KEY": "0x4AAAAAADuiI4G3ZPVTcRtK",
     // Replace with e.g. "Postapaint <cards@yourdomain.com>" once the
     // domain is verified in Resend. onboarding@resend.dev only sends
     // to your own Resend account email.
