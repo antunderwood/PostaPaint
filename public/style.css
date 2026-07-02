@@ -12,6 +12,29 @@
   --serif: 'Libre Caslon Display', Georgia, serif;
   --serif-text: 'Libre Caslon Text', Georgia, serif;
   --sans: 'Archivo', system-ui, sans-serif;
+  color-scheme: light;
+}
+
+/* Night gallery: dark warm walls, artworks keep their lit white mats,
+   the postcard stays paper. Card page (--wall) is unchanged by design. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161513;
+    --ink: #ebe8dd;
+    --stone: #a39e90;
+    --hairline: #2e2c27;
+    --red: #d64831;
+    color-scheme: dark;
+  }
+
+  /* the postcard and its stamp are paper objects: keep them light and
+     pin their text colours, since the flipped vars would wash them out */
+  .postcard { color: #1b1b16; }
+  .postcard .field-label, .postcard .compose-caption { color: #6e6a60; }
+  .postcard input, .postcard textarea { color: #1b1b16; border-bottom-color: #d8d5ca; }
+  .stamp { border-color: #d8d5ca; }
+
+  .work:hover .frame { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); }
 }
 
 * { box-sizing: border-box; }
