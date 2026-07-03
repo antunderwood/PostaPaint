@@ -40,6 +40,16 @@ window.onTurnstileLoad = () => {
 
 init()
 
+// Fetch all four card fonts as soon as the page loads, well before compose
+// is likely to open. Without this, the textarea can briefly render with a
+// fallback font that swaps to the real one after paint (display=swap) —
+// on iOS Safari that swap leaves the text caret positioned from the old
+// font's metrics, visibly off the line, until the field is blurred.
+for (const key in FONT_STYLES) {
+  const f = FONT_STYLES[key]
+  document.fonts.load(`${f.italic ? 'italic ' : ''}16px ${f.family}`).catch(() => {})
+}
+
 async function init() {
   try {
     me = await (await fetch('/api/me')).json()
@@ -568,9 +578,19 @@ function refreshStylePicker() {
   document.querySelectorAll('.style-font').forEach(b => b.classList.toggle('selected', b.dataset.font === messageFont))
   document.querySelectorAll('.style-color').forEach(b => b.classList.toggle('selected', b.dataset.color === messageColor))
   const f = FONT_STYLES[messageFont]
-  $('message').style.fontFamily = f.family
-  $('message').style.fontStyle = f.italic ? 'italic' : 'normal'
-  $('message').style.color = PAPER_COLOR_HEX[messageColor]
+  const msg = $('message')
+  msg.style.fontFamily = f.family
+  msg.style.fontStyle = f.italic ? 'italic' : 'normal'
+  msg.style.color = PAPER_COLOR_HEX[messageColor]
+  // iOS Safari can leave the text caret positioned from the previous
+  // font's metrics after a live font-family change. By the time this
+  // runs, clicking the style button has already moved focus away from
+  // the textarea, so `msg.focus()` always re-enters it (harmless: it's
+  // the natural next thing to do after picking a style) and forces
+  // Safari to recompute the caret against the newly applied font.
+  const { selectionStart, selectionEnd } = msg
+  msg.focus()
+  msg.setSelectionRange(selectionStart, selectionEnd)
 }
 
 function renderRecipientChips() {
