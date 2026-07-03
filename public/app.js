@@ -6,6 +6,18 @@ const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonl
 
 let me = { email: null, sitekey: '' }
 let recipients = [] // previously sent-to {name, email}, for one-click reuse in compose
+
+// curated card styles: fonts pair a family with whether it wants italic;
+// colours are pre-checked for contrast against the card's dark wall
+const FONT_STYLES = {
+  serif: { family: "'Libre Caslon Text', Georgia, serif", italic: true },
+  garamond: { family: "'EB Garamond', Georgia, serif", italic: false },
+  script: { family: "'Caveat', cursive", italic: false },
+  sans: { family: "'Archivo', Helvetica, sans-serif", italic: false },
+}
+const COLOR_HEX = { ivory: '#ebe8dd', gold: '#e0bd80', rose: '#e37a63', blue: '#93b3d9' }
+let messageFont = localStorage.messageFont in FONT_STYLES ? localStorage.messageFont : 'serif'
+let messageColor = localStorage.messageColor in COLOR_HEX ? localStorage.messageColor : 'ivory'
 let selected = null
 let turnstileWidget = null
 let turnstileToken = ''
@@ -70,6 +82,20 @@ async function init() {
       dt.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
     }
   })
+  document.querySelectorAll('.style-font').forEach(b =>
+    b.addEventListener('click', () => {
+      messageFont = b.dataset.font
+      localStorage.messageFont = messageFont
+      refreshStylePicker()
+    }),
+  )
+  document.querySelectorAll('.style-color').forEach(b =>
+    b.addEventListener('click', () => {
+      messageColor = b.dataset.color
+      localStorage.messageColor = messageColor
+      refreshStylePicker()
+    }),
+  )
   $('login-form').addEventListener('submit', requestLoginLink)
   $('copy-link').addEventListener('click', () =>
     navigator.clipboard.writeText($('done-link').href).then(() => {
@@ -525,10 +551,21 @@ function pick(w) {
   $('compose-error').textContent = ''
   $('sender').value ||= localStorage.senderName || ''
   renderRecipientChips()
+  refreshStylePicker()
   $('compose-form').hidden = false
   $('compose-preview').hidden = true
   $('compose-done').hidden = true
   $('compose').showModal()
+}
+
+// the textarea sits on light paper, so only the font changes there; the
+// actual colour only makes sense against the card's dark wall (preview + card)
+function refreshStylePicker() {
+  document.querySelectorAll('.style-font').forEach(b => b.classList.toggle('selected', b.dataset.font === messageFont))
+  document.querySelectorAll('.style-color').forEach(b => b.classList.toggle('selected', b.dataset.color === messageColor))
+  const f = FONT_STYLES[messageFont]
+  $('message').style.fontFamily = f.family
+  $('message').style.fontStyle = f.italic ? 'italic' : 'normal'
 }
 
 function renderRecipientChips() {
@@ -559,6 +596,10 @@ function showPreview(e) {
   $('preview-img').src = selected.img
   $('preview-img').alt = selected.title
   $('preview-text').textContent = $('message').value
+  const chosenFont = FONT_STYLES[messageFont]
+  $('preview-text').style.fontFamily = chosenFont.family
+  $('preview-text').style.fontStyle = chosenFont.italic ? 'italic' : 'normal'
+  $('preview-text').style.color = COLOR_HEX[messageColor]
   $('preview-from').textContent = `— ${$('sender').value}`
   const to = `${$('recipient-name').value} <${$('recipient').value}>`
   $('preview-note').textContent = $('deliver-later').checked
@@ -600,6 +641,8 @@ async function sendCard() {
       recipientName: $('recipient-name').value,
       recipientEmail: $('recipient').value,
       includeAbout: $('include-about').checked,
+      messageFont,
+      messageColor,
     }
     if ($('deliver-later').checked)
       body.deliverAt = new Date($('deliver-at').value).toISOString()

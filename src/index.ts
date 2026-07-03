@@ -170,6 +170,11 @@ const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flyin
 export type SourceId = 'met' | 'aic' | 'smk' | 'vam'
 const SOURCES: SourceId[] = ['met', 'aic', 'smk', 'vam']
 
+// curated card message styles; anything outside these sets falls back to
+// the default rather than reaching the database or the rendered HTML
+const FONT_KEYS = ['serif', 'garamond', 'script', 'sans']
+const COLOR_KEYS = ['ivory', 'gold', 'rose', 'blue']
+
 // The client only ever supplies {source, artworkId}. Everything else is
 // re-fetched here and openness is enforced server-side: an explicit
 // public-domain flag where the API has one (Met, AIC, SMK); the V&A has
@@ -439,6 +444,8 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     recipientEmail?: string
     deliverAt?: string
     includeAbout?: boolean
+    messageFont?: string
+    messageColor?: string
   }>(req)
   const source = body?.source as SourceId
   const artworkId = String(body?.artworkId ?? '')
@@ -446,6 +453,8 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const message = (body?.message ?? '').trim()
   const recipientName = (body?.recipientName ?? '').trim()
   const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
+  const messageFont = FONT_KEYS.includes(body?.messageFont ?? '') ? body!.messageFont! : 'serif'
+  const messageColor = COLOR_KEYS.includes(body?.messageColor ?? '') ? body!.messageColor! : 'ivory'
   if (!SOURCES.includes(source)) return json({ error: 'Unknown artwork source.' }, 400)
   // Met/AIC ids are numeric; SMK uses e.g. KMS1258, the V&A O131646
   if (!/^[\w.-]{1,40}$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
@@ -491,13 +500,13 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   await env.DB.prepare(
     `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
                         image_url, sender_name, message, recipient_email, email_status, deliver_at,
-                        artwork_about)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+                        artwork_about, message_font, message_color)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
   )
     .bind(
       id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
       senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
-      body?.includeAbout ? artwork.about : null,
+      body?.includeAbout ? artwork.about : null, messageFont, messageColor,
     )
     .run()
   // remembered for one-click reuse in compose; name is refreshed each send

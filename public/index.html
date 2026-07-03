@@ -15,7 +15,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&family=EB+Garamond&family=Caveat:wght@600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -72,6 +72,20 @@
         <label class="field-label" for="message">Your message <span id="char-count" class="char-count" aria-hidden="true"></span></label>
         <textarea id="message" required maxlength="1000" rows="8" placeholder="Dear…"></textarea>
         <p class="field-hint">Your note stays private: it appears only on the card, never in the email.</p>
+        <div class="style-picker">
+          <div class="style-row" id="font-picker" role="list" aria-label="Card font">
+            <button type="button" class="style-font" data-font="serif" style="font-family:'Libre Caslon Text',serif;font-style:italic">Classic</button>
+            <button type="button" class="style-font" data-font="garamond" style="font-family:'EB Garamond',serif">Garamond</button>
+            <button type="button" class="style-font" data-font="script" style="font-family:'Caveat',cursive">Handwritten</button>
+            <button type="button" class="style-font" data-font="sans" style="font-family:'Archivo',sans-serif">Modern</button>
+          </div>
+          <div class="style-row" id="color-picker" role="list" aria-label="Card text colour">
+            <button type="button" class="style-color" data-color="ivory" style="background:#ebe8dd" aria-label="Ivory"></button>
+            <button type="button" class="style-color" data-color="gold" style="background:#e0bd80" aria-label="Gold"></button>
+            <button type="button" class="style-color" data-color="rose" style="background:#e37a63" aria-label="Rose"></button>
+            <button type="button" class="style-color" data-color="blue" style="background:#93b3d9" aria-label="Dusk blue"></button>
+          </div>
+        </div>
         <label class="field-label" for="sender">From</label>
         <input id="sender" required maxlength="100" placeholder="Your name" autocomplete="name">
       </div>

@@ -10,6 +10,8 @@ export interface CardRow {
   recipient_email: string
   resend_email_id?: string | null
   artwork_about?: string | null
+  message_font?: string
+  message_color?: string
   email_status: string
   deliver_at: string | null
   sent_at: string | null
@@ -32,7 +34,7 @@ const layout = (title: string, body: string, head = '') => `<!doctype html>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖼</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&family=EB+Garamond&family=Caveat:wght@600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 ${head}
 </head>
@@ -55,6 +57,22 @@ const ARTWORK_URL: Record<string, (id: string) => string> = {
 
 const artworkUrl = (card: CardRow) =>
   (ARTWORK_URL[card.artwork_source] ?? (() => '/'))(card.artwork_id)
+
+// Curated message styles, mirroring the client's set. Values here are
+// fixed internal constants, never user input, so building an inline
+// style string from a map lookup carries no injection risk.
+const FONT_STYLES: Record<string, { family: string; italic: boolean }> = {
+  serif: { family: "'Libre Caslon Text', Georgia, serif", italic: true },
+  garamond: { family: "'EB Garamond', Georgia, serif", italic: false },
+  script: { family: "'Caveat', cursive", italic: false },
+  sans: { family: "'Archivo', Helvetica, sans-serif", italic: false },
+}
+const COLOR_HEX: Record<string, string> = { ivory: '#ebe8dd', gold: '#e0bd80', rose: '#e37a63', blue: '#93b3d9' }
+const messageStyle = (card: CardRow) => {
+  const font = FONT_STYLES[card.message_font ?? ''] ?? FONT_STYLES.serif
+  const color = COLOR_HEX[card.message_color ?? ''] ?? COLOR_HEX.ivory
+  return `font-family:${font.family};font-style:${font.italic ? 'italic' : 'normal'};color:${color}`
+}
 
 // Optional museum notes, snapshotted at send when the sender opts in.
 // Collapsed by default so it never competes with the personal message.
@@ -114,7 +132,7 @@ export function cardPage(card: CardRow, origin: string): string {
     </figcaption>
   </figure>
   <section class="card-message">
-    <p class="card-text">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
+    <p class="card-text" style="${messageStyle(card)}">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
     <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
   </section>
   <footer class="card-footer">

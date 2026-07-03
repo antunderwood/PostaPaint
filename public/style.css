@@ -382,6 +382,28 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 .char-count { float: right; letter-spacing: 0; color: #6e6a60; }
 .field-hint { margin: 6px 0 0; font-size: 0.75rem; color: #8a867c; }
+
+.style-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.style-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.style-font {
+  border: 1px solid light-dark(#e5e2da, #4a463c);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  background: none;
+  color: #1b1b16;
+  transition: border-color 0.15s;
+}
+.style-font.selected { border-color: var(--red); border-width: 2px; }
+.style-color {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+.style-color.selected { border-color: var(--red); }
 .deliver-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .deliver-label input { accent-color: var(--red); }
 #deliver-at { color-scheme: light; }

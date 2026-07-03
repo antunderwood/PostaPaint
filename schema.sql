@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS cards (
   recipient_email TEXT NOT NULL,
   resend_email_id TEXT,
   artwork_about   TEXT,                          -- optional museum notes, JSON {meta, desc, tags[]}
+  message_font    TEXT NOT NULL DEFAULT 'serif', -- serif | garamond | script | sans
+  message_color   TEXT NOT NULL DEFAULT 'ivory', -- ivory | gold | rose | blue
   email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed
   deliver_at      TEXT,                          -- UTC, only for scheduled cards
   sent_at         TEXT,                          -- when the email actually went out
