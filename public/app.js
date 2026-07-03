@@ -348,8 +348,11 @@ async function nextSmk() {
 // V&A, London: native type filter; images served over IIIF.
 // General q matches materials too ("lino cut on japan paper" for "japan"),
 // so scoped fields run as tiers first and full-text q is strictly last;
-// the seen-set in loadMore drops overlap between tiers.
-const VAM_TIERS = ['q_object_title', 'q_place_name', 'q_actor', 'q']
+// the seen-set in loadMore drops overlap between tiers. q_place_name was
+// tried and dropped: it filters, but misses records that plainly have a
+// matching placesOfOrigin (verified against a Hokusai work tagged Japan),
+// so it silently buried real matches behind an unreliably small tier.
+const VAM_TIERS = ['q_object_title', 'q_actor', 'q']
 async function nextVam() {
   if (state.vamDone) return []
   const page = ++state.vamPage
@@ -493,6 +496,7 @@ async function openArtwork(w) {
   $('artwork').showModal()
   try {
     const d = await DETAILS[w.source](w.id)
+    w.about = d // cached for the compose preview, which reuses this fetch
     if (selected !== w) return // another artwork was opened meanwhile
     $('art-meta').textContent = [d.date, d.medium].filter(Boolean).join(' · ')
     $('art-desc').textContent = d.desc || ''
@@ -539,9 +543,25 @@ function showPreview(e) {
   $('preview-note').textContent = $('deliver-later').checked
     ? `To ${$('recipient').value}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : `To ${$('recipient').value}, delivered now`
+  fillPreviewAbout()
   $('preview-error').textContent = ''
   $('compose-form').hidden = true
   $('compose-preview').hidden = false
+}
+
+// Mirrors what the server will attach to the card: reuses the details
+// already fetched for the artwork dialog, no extra network call.
+function fillPreviewAbout() {
+  const about = $('include-about').checked ? selected.about : null
+  const meta = about ? [about.date, about.medium].filter(Boolean).join(' · ') : ''
+  const tags = (about?.tags || []).slice(0, 8).join(' · ')
+  $('preview-about-meta').textContent = meta
+  $('preview-about-meta').hidden = !meta
+  $('preview-about-desc').textContent = about?.desc || ''
+  $('preview-about-desc').hidden = !about?.desc
+  $('preview-about-tags').textContent = tags
+  $('preview-about-tags').hidden = !tags
+  $('preview-about').hidden = !(meta || about?.desc || tags)
 }
 
 async function sendCard() {
