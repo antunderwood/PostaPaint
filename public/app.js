@@ -43,6 +43,10 @@ async function init() {
   $('kind').addEventListener('change', () => {
     if (state?.q) search(state.q)
   })
+  $('art-compose').addEventListener('click', () => {
+    $('artwork').close()
+    pick(selected)
+  })
   $('compose-form').addEventListener('submit', showPreview)
   $('preview-send').addEventListener('click', sendCard)
   $('preview-back').addEventListener('click', () => {
@@ -398,8 +402,98 @@ function workCard(w) {
   })
   cap.append(title, artist, src)
   btn.append(frame, cap)
-  btn.addEventListener('click', () => pick(w))
+  btn.addEventListener('click', () => openArtwork(w))
   return btn
+}
+
+/* ---------- artwork detail ---------- */
+
+const MUSEUM_PAGE = {
+  met: id => `https://www.metmuseum.org/art/collection/search/${id}`,
+  aic: id => `https://www.artic.edu/artworks/${id}`,
+  smk: id => `https://open.smk.dk/en/artwork/image/${id}`,
+  vam: id => `https://collections.vam.ac.uk/item/${id}`,
+}
+const MUSEUM_LABEL = { met: 'The Met', aic: 'Art Institute of Chicago', smk: 'SMK Copenhagen', vam: 'V&A London' }
+
+const stripHtml = html => new DOMParser().parseFromString(html || '', 'text/html').body.textContent || ''
+const clip = (s, n = 340) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
+
+// per-museum detail fetchers: {date, medium, desc, tags[]}
+const DETAILS = {
+  met: async id => {
+    const o = await (await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)).json()
+    return {
+      date: o.objectDate,
+      medium: o.medium,
+      desc: [o.objectName, o.culture].filter(Boolean).join(', '),
+      tags: (o.tags || []).map(t => t.term),
+    }
+  },
+  aic: async id => {
+    const j = await (await fetch(`https://api.artic.edu/api/v1/artworks/${id}?fields=date_display,medium_display,subject_titles,short_description,description`)).json()
+    const d = j.data || {}
+    return {
+      date: d.date_display,
+      medium: d.medium_display,
+      desc: clip(stripHtml(d.short_description || d.description)),
+      tags: d.subject_titles || [],
+    }
+  },
+  smk: async id => {
+    const j = await (await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}`)).json()
+    const i = (j.items || [])[0] || {}
+    return {
+      date: i.production_date && i.production_date[0] && i.production_date[0].period,
+      medium: (i.techniques || []).join(', '),
+      desc: '',
+      tags: (i.object_names || []).map(n => n.name),
+    }
+  },
+  vam: async id => {
+    const j = await (await fetch(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`)).json()
+    const r = j.record || {}
+    return {
+      date: r.productionDates && r.productionDates[0] && r.productionDates[0].date && r.productionDates[0].date.text,
+      medium: r.materialsAndTechniques,
+      desc: clip(stripHtml(r.summaryDescription || r.briefDescription)),
+      tags: [...(r.styles || []), ...(r.categories || [])].map(s => s.text).filter(Boolean),
+    }
+  },
+}
+
+// grid images are small; the detail view deserves more pixels
+const detailImage = w =>
+  w.img.replace('/full/400,/', '/full/843,/').replace('!400,400', '!800,800')
+
+async function openArtwork(w) {
+  selected = w
+  $('art-img').src = detailImage(w)
+  $('art-img').alt = w.title
+  $('art-title').textContent = w.title
+  $('art-artist').textContent = w.artist
+  $('art-meta').textContent = ''
+  $('art-desc').textContent = ''
+  $('art-tags').replaceChildren()
+  const link = $('art-link')
+  link.href = MUSEUM_PAGE[w.source](w.id)
+  link.textContent = `View at ${MUSEUM_LABEL[w.source]}`
+  $('artwork').showModal()
+  try {
+    const d = await DETAILS[w.source](w.id)
+    if (selected !== w) return // another artwork was opened meanwhile
+    $('art-meta').textContent = [d.date, d.medium].filter(Boolean).join(' · ')
+    $('art-desc').textContent = d.desc || ''
+    for (const t of (d.tags || []).slice(0, 8)) {
+      const b = Object.assign(document.createElement('button'), { className: 'chip tag', textContent: t })
+      b.addEventListener('click', () => {
+        $('artwork').close()
+        $('search-input').value = t
+        search(t)
+      })
+      $('art-tags').append(b)
+    }
+  } catch {} // details are garnish: the dialog works without them
 }
 
 /* ---------- compose ---------- */

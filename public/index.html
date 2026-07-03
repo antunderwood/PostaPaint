@@ -29,7 +29,7 @@
   <section class="hero">
     <p class="eyebrow">Public-domain art, delivered as a card</p>
     <h1>Send a masterpiece.</h1>
-    <p class="lede">Choose a work from The&nbsp;Metropolitan&nbsp;Museum&nbsp;of&nbsp;Art or the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, write a note, and we email your recipient a card. Free, no strings.</p>
+    <p class="lede">Choose a work from The&nbsp;Met, the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, SMK&nbsp;Copenhagen or the V&amp;A&nbsp;London, write a note, and we email your recipient a card. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
       <select id="kind" aria-label="Kind of artwork">
@@ -47,6 +47,22 @@
   <section class="grid" id="grid" aria-label="Search results"></section>
   <div id="sentinel" aria-hidden="true"></div>
 </main>
+
+<dialog id="artwork" aria-label="Artwork details">
+  <button class="dialog-close" type="button" data-close="artwork" aria-label="Close">&times;</button>
+  <div class="artwork-view">
+    <div class="artwork-img"><img id="art-img" alt=""></div>
+    <div class="artwork-info">
+      <h2 id="art-title"></h2>
+      <p id="art-artist" class="art-artist"></p>
+      <p id="art-meta" class="art-meta"></p>
+      <p id="art-desc" class="art-desc"></p>
+      <div id="art-tags" class="art-tags" role="list" aria-label="Subjects"></div>
+      <a id="art-link" target="_blank" rel="noopener"></a>
+      <button class="send" id="art-compose" type="button">Write your card</button>
+    </div>
+  </div>
+</dialog>
 
 <dialog id="compose" aria-label="Write your card">
   <button class="dialog-close" type="button" data-close="compose" aria-label="Close">&times;</button>

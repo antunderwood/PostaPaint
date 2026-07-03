@@ -143,17 +143,65 @@ button {
 #search-form button:hover { color: var(--red); }
 
 #kind {
-  border: none;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
   background: none;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--stone);
-  padding: 0 6px;
+  padding: 6px 12px;
+  margin: 0 10px 6px 0;
+  align-self: center;
   cursor: pointer;
 }
-#kind:hover, #kind:focus-visible { color: var(--red); outline: none; }
+#kind:hover, #kind:focus-visible { border-color: var(--red); color: var(--ink); outline: none; }
+
+/* ---------- artwork detail ---------- */
+
+.artwork-view { display: grid; grid-template-columns: 1.1fr 1fr; }
+
+.artwork-img {
+  background: var(--wall);
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 4vw, 40px);
+}
+.artwork-img img {
+  max-width: 100%;
+  max-height: min(60vh, 520px);
+  padding: 8px;
+  background: var(--mat);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
+}
+
+.artwork-info {
+  padding: clamp(20px, 4vw, 36px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.artwork-info h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0;
+}
+.art-artist { margin: 0; color: var(--ink); }
+.art-meta { margin: 0; color: var(--stone); font-size: 0.85rem; }
+.art-desc { margin: 0; color: var(--stone); font-size: 0.9rem; line-height: 1.6; }
+.art-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.art-tags .tag { font-size: 0.65rem; padding: 4px 10px; margin: 0; }
+#art-link { font-size: 0.85rem; color: var(--stone); }
+.artwork-info .send { margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .artwork-view { grid-template-columns: 1fr; }
+  .artwork-img img { max-height: 40vh; }
+}
 
 /* one scrollable row: no orphan chip wrapping onto a second line */
 .chips {
