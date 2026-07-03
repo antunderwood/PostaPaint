@@ -32,6 +32,12 @@
     <p class="lede">Choose a work from The&nbsp;Metropolitan&nbsp;Museum&nbsp;of&nbsp;Art or the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, write a note, and we email your recipient a card. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
+      <select id="kind" aria-label="Kind of artwork">
+        <option value="all">All works</option>
+        <option value="painting">Paintings</option>
+        <option value="print">Prints &amp; drawings</option>
+        <option value="photo">Photographs</option>
+      </select>
       <button type="submit">Search</button>
     </form>
     <div class="chips" id="chips" role="list" aria-label="Suggested searches"></div>
@@ -107,7 +113,7 @@
 </dialog>
 
 <footer class="site-footer">
-  <span>Images courtesy of The Metropolitan Museum of Art and the Art Institute of Chicago, all works in the public domain (CC0).</span>
+  <span>Artworks from The Metropolitan Museum of Art, the Art Institute of Chicago, SMK (the National Gallery of Denmark), and the Victoria and Albert Museum, via their open-access APIs. Met, AIC and SMK works are public domain (CC0); V&amp;A images are reproduced courtesy of the museum.</span>
 </footer>
 
 <script src="/app.js" defer></script>

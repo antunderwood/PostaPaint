@@ -154,9 +154,14 @@ interface Artwork {
 // UA-less requests (their docs ask consumers to identify themselves)
 const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flying-ant.uk)' }
 
+export type SourceId = 'met' | 'aic' | 'smk' | 'vam'
+const SOURCES: SourceId[] = ['met', 'aic', 'smk', 'vam']
+
 // The client only ever supplies {source, artworkId}. Everything else is
-// re-fetched here and the public-domain flag is enforced server-side.
-async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
+// re-fetched here and openness is enforced server-side: an explicit
+// public-domain flag where the API has one (Met, AIC, SMK); the V&A has
+// no such flag, so its records are accepted with museum attribution.
+async function fetchArtwork(source: SourceId, id: string): Promise<Artwork | null> {
   try {
     return await fetchArtworkInner(source, id)
   } catch (e) {
@@ -165,7 +170,51 @@ async function fetchArtwork(source: 'met' | 'aic', id: string): Promise<Artwork 
   }
 }
 
-async function fetchArtworkInner(source: 'met' | 'aic', id: string): Promise<Artwork | null> {
+async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork | null> {
+  if (source === 'smk') {
+    const res = await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}`, {
+      headers: MUSEUM_HEADERS,
+      signal: TIMEOUT(),
+    })
+    if (!res.ok) return null
+    const j = (await res.json()) as {
+      items?: {
+        public_domain?: boolean
+        image_thumbnail?: string
+        titles?: { title?: string }[]
+        artist?: string[]
+      }[]
+    }
+    const item = j.items?.[0]
+    if (!item?.public_domain || !item.image_thumbnail) return null
+    return {
+      title: item.titles?.[0]?.title || 'Untitled',
+      artist: item.artist?.[0] || 'Unknown artist',
+      imageUrl: item.image_thumbnail,
+    }
+  }
+  if (source === 'vam') {
+    const res = await fetch(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`, {
+      headers: MUSEUM_HEADERS,
+      signal: TIMEOUT(),
+    })
+    if (!res.ok) return null
+    const j = (await res.json()) as {
+      record?: {
+        titles?: { title?: string }[]
+        objectType?: string
+        artistMakerPerson?: { name?: { text?: string } }[]
+      }
+      meta?: { images?: { _iiif_image?: string } }
+    }
+    const iiif = j.meta?.images?._iiif_image
+    if (!iiif || !j.record) return null
+    return {
+      title: j.record.titles?.[0]?.title || j.record.objectType || 'Untitled',
+      artist: j.record.artistMakerPerson?.[0]?.name?.text || 'Unknown artist',
+      imageUrl: `${iiif.replace(/\/$/, '')}/full/!800,800/0/default.jpg`,
+    }
+  }
   if (source === 'met') {
     const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`, {
       headers: MUSEUM_HEADERS,
@@ -324,13 +373,14 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     recipientEmail?: string
     deliverAt?: string
   }>(req)
-  const source = body?.source
+  const source = body?.source as SourceId
   const artworkId = String(body?.artworkId ?? '')
   const senderName = (body?.senderName ?? '').trim()
   const message = (body?.message ?? '').trim()
   const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
-  if (source !== 'met' && source !== 'aic') return json({ error: 'Unknown artwork source.' }, 400)
-  if (!/^\d+$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
+  if (!SOURCES.includes(source)) return json({ error: 'Unknown artwork source.' }, 400)
+  // Met/AIC ids are numeric; SMK uses e.g. KMS1258, the V&A O131646
+  if (!/^[\w.-]{1,40}$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
   if (!senderName || senderName.length > 100)
     return json({ error: 'Your name is required (100 characters max).' }, 400)
   if (!message || message.length > 1000)

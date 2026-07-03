@@ -142,6 +142,19 @@ button {
 }
 #search-form button:hover { color: var(--red); }
 
+#kind {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--stone);
+  padding: 0 6px;
+  cursor: pointer;
+}
+#kind:hover, #kind:focus-visible { color: var(--red); outline: none; }
+
 /* one scrollable row: no orphan chip wrapping onto a second line */
 .chips {
   display: flex;

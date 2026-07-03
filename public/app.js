@@ -40,6 +40,9 @@ async function init() {
     const q = $('search-input').value.trim()
     if (q) search(q)
   })
+  $('kind').addEventListener('change', () => {
+    if (state?.q) search(state.q)
+  })
   $('compose-form').addEventListener('submit', showPreview)
   $('preview-send').addEventListener('click', sendCard)
   $('preview-back').addEventListener('click', () => {
@@ -133,6 +136,16 @@ let state = null // per-search pagination state
 let io = null
 const BATCH = 12
 
+// Work-type filter, mapped per museum. SMK and V&A filter server-side;
+// the Met and AIC APIs cannot combine type filters with our scoped
+// queries, so those two filter client-side on fields we fetch anyway.
+const KINDS = {
+  painting: { met: /painting/i, aic: ['Painting'], smk: 'maleri', vam: 'Painting' },
+  print: { met: /print|drawing/i, aic: ['Print', 'Drawing and Watercolor'], smk: 'grafik', vam: 'Print' },
+  photo: { met: /photograph/i, aic: ['Photograph'], smk: 'fotografi', vam: 'Photograph' },
+}
+const kind = () => KINDS[$('kind').value] || null
+
 async function search(q) {
   state = {
     q,
@@ -142,6 +155,10 @@ async function search(q) {
     aicDone: false,
     metIds: null, // Met returns the full id list up front; we page through it
     metIdx: 0,
+    smkPage: 0,
+    smkDone: false,
+    vamPage: 0,
+    vamDone: false,
     seen: new Set(), // dedupe across pages: paginated results can overlap
     loading: false,
     shown: 0,
@@ -152,7 +169,13 @@ async function search(q) {
 }
 
 function exhausted() {
-  return state.aicDone && state.metIds !== null && state.metIdx >= state.metIds.length
+  return (
+    state.aicDone &&
+    state.metIds !== null &&
+    state.metIdx >= state.metIds.length &&
+    state.smkDone &&
+    state.vamDone
+  )
 }
 
 async function loadMore(first) {
@@ -162,10 +185,12 @@ async function loadMore(first) {
   const placeholders = first ? [] : Array.from({ length: 4 }, skeleton)
   placeholders.forEach(p => $('grid').append(p))
   try {
-    const [aic, met] = await Promise.all([nextAic().catch(() => []), nextMet().catch(() => [])])
+    const lists = await Promise.all(
+      [nextAic, nextMet, nextSmk, nextVam].map(fn => fn().catch(() => [])),
+    )
     if (seq !== searchSeq) return
     placeholders.forEach(p => p.remove())
-    const works = interleave(aic, met).filter(w => {
+    const works = interleave(lists).filter(w => {
       const k = `${w.source}:${w.id}`
       if (state.seen.has(k) || state.seen.has(w.img)) return false
       state.seen.add(k)
@@ -215,7 +240,7 @@ async function nextAic() {
     : [['query[match][description]', state.q]]
   const p = new URLSearchParams([
     ...queryParams,
-    ['fields', 'id,title,artist_display,image_id,is_public_domain'],
+    ['fields', 'id,title,artist_display,image_id,is_public_domain,artwork_type_title'],
     ['limit', String(BATCH)],
     ['page', String(page)],
   ])
@@ -229,8 +254,9 @@ async function nextAic() {
       state.aicDone = true
     }
   }
+  const k = kind()
   return data
-    .filter(d => d.image_id && d.is_public_domain)
+    .filter(d => d.image_id && d.is_public_domain && (!k || k.aic.includes(d.artwork_type_title)))
     .map(d => ({
       source: 'aic',
       id: String(d.id),
@@ -268,8 +294,15 @@ async function nextMet() {
   const objects = await Promise.all(
     ids.map(id => fetch(`${base}/objects/${id}`).then(r => (r.ok ? r.json() : null)).catch(() => null)),
   )
+  const k = kind()
   return objects
-    .filter(o => o && o.isPublicDomain && (o.primaryImageSmall || o.primaryImage))
+    .filter(
+      o =>
+        o &&
+        o.isPublicDomain &&
+        (o.primaryImageSmall || o.primaryImage) &&
+        (!k || k.met.test(`${o.classification || ''} ${o.objectName || ''}`)),
+    )
     .map(o => ({
       source: 'met',
       id: String(o.objectID),
@@ -279,12 +312,64 @@ async function nextMet() {
     }))
 }
 
-const interleave = (a, b) => {
+// SMK, Copenhagen: CC0 works, native public-domain and type filters
+async function nextSmk() {
+  if (state.smkDone) return []
+  const offset = state.smkPage * BATCH
+  state.smkPage++
+  const k = kind()
+  const filters = ['[public_domain:true]', '[has_image:true]', ...(k ? [`[object_names:${k.smk}]`] : [])].join(',')
+  // no lang param: it silently empties results
+  const p = new URLSearchParams([
+    ['keys', state.q],
+    ['filters', filters],
+    ['offset', String(offset)],
+    ['rows', String(BATCH)],
+  ])
+  const j = await (await fetch(`https://api.smk.dk/api/v1/art/search?${p}`)).json()
+  const items = j.items || []
+  if (items.length < BATCH || offset + items.length >= (j.found || 0)) state.smkDone = true
+  return items
+    .filter(i => i.image_thumbnail)
+    .map(i => ({
+      source: 'smk',
+      id: i.object_number,
+      title: (i.titles && i.titles[0] && i.titles[0].title) || 'Untitled',
+      artist: (i.artist && i.artist[0]) || 'Unknown artist',
+      img: i.image_thumbnail,
+    }))
+}
+
+// V&A, London: native type filter; images served over IIIF
+async function nextVam() {
+  if (state.vamDone) return []
+  const page = ++state.vamPage
+  const k = kind()
+  const p = new URLSearchParams([
+    ['q', state.q],
+    ['images_exist', '1'],
+    ['page_size', String(BATCH)],
+    ['page', String(page)],
+    ...(k ? [['kw_object_type', k.vam]] : []),
+  ])
+  const j = await (await fetch(`https://api.vam.ac.uk/v2/objects/search?${p}`)).json()
+  const recs = j.records || []
+  if (recs.length < BATCH) state.vamDone = true
+  return recs
+    .filter(r => r._primaryImageId)
+    .map(r => ({
+      source: 'vam',
+      id: r.systemNumber,
+      title: r._primaryTitle || r.objectType || 'Untitled',
+      artist: (r._primaryMaker && r._primaryMaker.name) || 'Unknown artist',
+      img: `https://framemark.vam.ac.uk/collections/${r._primaryImageId}/full/!400,400/0/default.jpg`,
+    }))
+}
+
+const interleave = lists => {
   const out = []
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i]) out.push(a[i])
-    if (b[i]) out.push(b[i])
-  }
+  const longest = Math.max(...lists.map(l => l.length))
+  for (let i = 0; i < longest; i++) for (const l of lists) if (l[i]) out.push(l[i])
   return out
 }
 
@@ -309,7 +394,7 @@ function workCard(w) {
   const artist = Object.assign(document.createElement('span'), { textContent: w.artist })
   const src = Object.assign(document.createElement('span'), {
     className: 'work-source',
-    textContent: w.source === 'met' ? 'The Met' : 'Art Institute of Chicago',
+    textContent: { met: 'The Met', aic: 'Art Institute of Chicago', smk: 'SMK Copenhagen', vam: 'V&A London' }[w.source],
   })
   cap.append(title, artist, src)
   btn.append(frame, cap)

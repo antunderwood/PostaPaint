@@ -41,12 +41,19 @@ ${head}
 export const SOURCE_NAME: Record<string, string> = {
   met: 'The Metropolitan Museum of Art',
   aic: 'Art Institute of Chicago',
+  smk: 'SMK, the National Gallery of Denmark',
+  vam: 'Victoria and Albert Museum',
+}
+
+const ARTWORK_URL: Record<string, (id: string) => string> = {
+  met: id => `https://www.metmuseum.org/art/collection/search/${id}`,
+  aic: id => `https://www.artic.edu/artworks/${id}`,
+  smk: id => `https://open.smk.dk/en/artwork/image/${id}`,
+  vam: id => `https://collections.vam.ac.uk/item/${id}`,
 }
 
 const artworkUrl = (card: CardRow) =>
-  card.artwork_source === 'met'
-    ? `https://www.metmuseum.org/art/collection/search/${card.artwork_id}`
-    : `https://www.artic.edu/artworks/${card.artwork_id}`
+  (ARTWORK_URL[card.artwork_source] ?? (() => '/'))(card.artwork_id)
 
 export function cardPage(card: CardRow, origin: string): string {
   const title = `${card.sender_name} sent you a card`
@@ -56,8 +63,11 @@ export function cardPage(card: CardRow, origin: string): string {
 <meta property="og:image" content="${escapeHtml(`${origin}/og.png`)}">
 <meta property="og:url" content="${escapeHtml(`${origin}/c/${card.id}`)}">
 <meta property="og:type" content="website">`
-  // AIC images are IIIF, so the lightbox can request double resolution
-  const bigImage = card.image_url.replace('/843,/', '/1686,/')
+  // IIIF sources can serve the lightbox at double resolution
+  const bigImage = card.image_url
+    .replace('/843,/', '/1686,/') // AIC
+    .replace('!1024,', '!2048,') // SMK
+    .replace('!800,800', '!1600,1600') // V&A
   return layout(
     title,
     `
