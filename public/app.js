@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id)
 const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonlight', 'garden', 'music', 'birds', 'winter', 'dance', 'mountains', 'japan']
 
 let me = { email: null, sitekey: '' }
+let recipients = [] // previously sent-to {name, email}, for one-click reuse in compose
 let selected = null
 let turnstileWidget = null
 let turnstileToken = ''
@@ -26,6 +27,7 @@ init()
 async function init() {
   try {
     me = await (await fetch('/api/me')).json()
+    if (me.email) recipients = (await (await fetch('/api/recipients')).json()).recipients || []
   } catch {
     // the app still browses without a session; sending will prompt sign-in
     $('status').textContent = 'Could not reach the server. Browsing works; refresh to sign in.'
@@ -522,10 +524,28 @@ function pick(w) {
   $('compose-caption').textContent = `${w.title} — ${w.artist}`
   $('compose-error').textContent = ''
   $('sender').value ||= localStorage.senderName || ''
+  renderRecipientChips()
   $('compose-form').hidden = false
   $('compose-preview').hidden = true
   $('compose-done').hidden = true
   $('compose').showModal()
+}
+
+function renderRecipientChips() {
+  const box = $('recipient-chips')
+  box.replaceChildren()
+  box.hidden = recipients.length === 0
+  for (const r of recipients) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: r.name })
+    b.addEventListener('click', () => {
+      $('recipient-name').value = r.name
+      $('recipient').value = r.email
+      $('message').value = `Dear ${r.name},\n\n`
+      $('message').focus()
+      $('message').setSelectionRange($('message').value.length, $('message').value.length)
+    })
+    box.append(b)
+  }
 }
 
 // what the recipient will receive: whoever sends a gift should see it first
@@ -540,9 +560,10 @@ function showPreview(e) {
   $('preview-img').alt = selected.title
   $('preview-text').textContent = $('message').value
   $('preview-from').textContent = `— ${$('sender').value}`
+  const to = `${$('recipient-name').value} <${$('recipient').value}>`
   $('preview-note').textContent = $('deliver-later').checked
-    ? `To ${$('recipient').value}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
-    : `To ${$('recipient').value}, delivered now`
+    ? `To ${to}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    : `To ${to}, delivered now`
   fillPreviewAbout()
   $('preview-error').textContent = ''
   $('compose-form').hidden = true
@@ -576,6 +597,7 @@ async function sendCard() {
       artworkId: selected.id,
       senderName: $('sender').value,
       message: $('message').value,
+      recipientName: $('recipient-name').value,
       recipientEmail: $('recipient').value,
       includeAbout: $('include-about').checked,
     }
@@ -600,6 +622,10 @@ async function sendCard() {
       return
     }
     localStorage.senderName = $('sender').value
+    // the server upserted this recipient regardless of email outcome;
+    // mirror that locally so it shows as a chip without a re-fetch
+    recipients = recipients.filter(r => r.email !== $('recipient').value)
+    recipients.unshift({ name: $('recipient-name').value, email: $('recipient').value })
     const link = `${location.origin}/c/${j.id}`
     // three honest outcomes: sent, scheduled, or created-but-email-failed
     if (j.scheduled) {

@@ -235,6 +235,9 @@ button {
 }
 .chip:hover { border-color: var(--red); color: var(--ink); }
 
+/* tighter fit directly under the "To" field label, not the hero spacing */
+#recipient-chips.chips { margin: 0 0 10px; }
+
 .status { padding: 8px clamp(16px, 4vw, 48px); color: var(--stone); min-height: 1.5em; margin: 0; }
 
 #sentinel { height: 1px; }

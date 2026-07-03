@@ -38,3 +38,13 @@ CREATE INDEX IF NOT EXISTS idx_cards_resend ON cards(resend_email_id);
 CREATE INDEX IF NOT EXISTS idx_cards_deliver ON cards(email_status, deliver_at);
 CREATE INDEX IF NOT EXISTS idx_cards_sent ON cards(sent_at);
 CREATE INDEX IF NOT EXISTS idx_login_tokens_email ON login_tokens(email, created_at);
+
+-- Recipients a user has previously sent to, for one-click reuse in compose.
+CREATE TABLE IF NOT EXISTS recipients (
+  user_id      TEXT NOT NULL REFERENCES users(id),
+  email        TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  last_used_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (user_id, email)
+);
+CREATE INDEX IF NOT EXISTS idx_recipients_user ON recipients(user_id, last_used_at DESC);

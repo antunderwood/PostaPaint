@@ -381,6 +381,17 @@ async function me(req: Request, env: Env): Promise<Response> {
   return json({ email, sitekey: env.TURNSTILE_SITE_KEY })
 }
 
+async function recipients(req: Request, env: Env): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ recipients: [] })
+  const { results } = await env.DB.prepare(
+    `SELECT name, email FROM recipients WHERE user_id = ?1 ORDER BY last_used_at DESC LIMIT 20`,
+  )
+    .bind(uid)
+    .all<{ name: string; email: string }>()
+  return json({ recipients: results })
+}
+
 // Send the email for an existing card row and record the outcome.
 // Shared by immediate sends, the cron dispatcher, and manual resends.
 async function dispatchCard(env: Env, card: CardRow, origin: string): Promise<boolean> {
@@ -424,6 +435,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     artworkId?: string
     senderName?: string
     message?: string
+    recipientName?: string
     recipientEmail?: string
     deliverAt?: string
     includeAbout?: boolean
@@ -432,6 +444,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const artworkId = String(body?.artworkId ?? '')
   const senderName = (body?.senderName ?? '').trim()
   const message = (body?.message ?? '').trim()
+  const recipientName = (body?.recipientName ?? '').trim()
   const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
   if (!SOURCES.includes(source)) return json({ error: 'Unknown artwork source.' }, 400)
   // Met/AIC ids are numeric; SMK uses e.g. KMS1258, the V&A O131646
@@ -440,6 +453,8 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     return json({ error: 'Your name is required (100 characters max).' }, 400)
   if (!message || message.length > 1000)
     return json({ error: 'A message is required (1,000 characters max).' }, 400)
+  if (!recipientName || recipientName.length > 100)
+    return json({ error: "The recipient's name is required (100 characters max)." }, 400)
   if (!isEmail(recipientEmail)) return json({ error: 'Enter a valid recipient email address.' }, 400)
   let deliverAt: string | null = null
   if (body?.deliverAt) {
@@ -484,6 +499,13 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
       senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
       body?.includeAbout ? artwork.about : null,
     )
+    .run()
+  // remembered for one-click reuse in compose; name is refreshed each send
+  await env.DB.prepare(
+    `INSERT INTO recipients (user_id, email, name, last_used_at) VALUES (?1, ?2, ?3, datetime('now'))
+     ON CONFLICT(user_id, email) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at`,
+  )
+    .bind(uid, recipientEmail, recipientName)
     .run()
 
   if (deliverAt) return json({ id, scheduled: true, deliverAt })
@@ -605,6 +627,7 @@ export default {
           headers: { Location: '/', 'Set-Cookie': clearSessionCookie() },
         })
       if (p === '/api/me') return await me(req, env)
+      if (p === '/api/recipients') return await recipients(req, env)
       if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
       const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel)$/)
       if (action && req.method === 'POST')
