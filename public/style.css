@@ -80,12 +80,16 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 8px;
   gap: 16px;
   padding: 20px clamp(16px, 4vw, 48px);
   border-bottom: 1px solid var(--hairline);
 }
 
-.site-header nav { display: flex; align-items: center; gap: 20px; font-size: 0.9rem; }
+/* nav's items are nowrap text, so on a narrow screen the row itself
+   needs to wrap rather than push the whole page wider than the viewport */
+.site-header nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; font-size: 0.9rem; }
 .site-header nav a, .site-header nav button { white-space: nowrap; }
 .site-header nav button { text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
 .site-header nav button:hover { text-decoration-color: var(--red); }
