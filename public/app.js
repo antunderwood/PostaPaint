@@ -16,6 +16,10 @@ const FONT_STYLES = {
   sans: { family: "'Archivo', Helvetica, sans-serif", italic: false },
 }
 const COLOR_HEX = { ivory: '#ebe8dd', gold: '#e0bd80', rose: '#e37a63', blue: '#93b3d9' }
+// the same colours, darkened for legibility on the editing box's white
+// paper (the wall-tuned hues above are unreadable there); ivory's paper
+// equivalent is just the page's own ink, since ivory means "no colour"
+const PAPER_COLOR_HEX = { ivory: '#1b1b16', gold: '#8a6a2b', rose: '#a8402c', blue: '#345f8f' }
 let messageFont = localStorage.messageFont in FONT_STYLES ? localStorage.messageFont : 'serif'
 let messageColor = localStorage.messageColor in COLOR_HEX ? localStorage.messageColor : 'ivory'
 let selected = null
@@ -566,6 +570,7 @@ function refreshStylePicker() {
   const f = FONT_STYLES[messageFont]
   $('message').style.fontFamily = f.family
   $('message').style.fontStyle = f.italic ? 'italic' : 'normal'
+  $('message').style.color = PAPER_COLOR_HEX[messageColor]
 }
 
 function renderRecipientChips() {
