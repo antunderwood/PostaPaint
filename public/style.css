@@ -124,6 +124,8 @@ button {
 
 #search-input {
   flex: 1;
+  min-width: 0; /* flex items refuse to shrink below their default intrinsic
+                   width otherwise, overflowing the row on narrow screens */
   font: inherit;
   border: none;
   padding: 10px 2px;
