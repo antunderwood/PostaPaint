@@ -539,14 +539,15 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 
 /* optional museum notes: collapsed by default, quiet when open */
 .card-about { margin: 14px auto 0; max-width: 52ch; }
-.card-about summary {
-  cursor: pointer;
+.card-about summary,
+.card-about .about-label {
   display: inline-block;
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.14em;
   color: rgba(242, 239, 228, 0.55);
 }
+.card-about summary { cursor: pointer; }
 .card-about summary:hover { color: var(--wall-text); }
 .card-about p {
   margin: 10px 0 0;
