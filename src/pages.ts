@@ -9,6 +9,7 @@ export interface CardRow {
   message: string
   recipient_email: string
   resend_email_id?: string | null
+  artwork_about?: string | null
   email_status: string
   deliver_at: string | null
   sent_at: string | null
@@ -55,6 +56,23 @@ const ARTWORK_URL: Record<string, (id: string) => string> = {
 const artworkUrl = (card: CardRow) =>
   (ARTWORK_URL[card.artwork_source] ?? (() => '/'))(card.artwork_id)
 
+// Optional museum notes, snapshotted at send when the sender opts in.
+// Collapsed by default so it never competes with the personal message.
+function aboutBlock(card: CardRow): string {
+  let about: { meta?: string; desc?: string; tags?: string[] } | null = null
+  try {
+    about = card.artwork_about ? JSON.parse(card.artwork_about) : null
+  } catch {}
+  if (!about) return ''
+  return `
+      <details class="card-about">
+        <summary>About this artwork</summary>
+        ${about.meta ? `<p>${escapeHtml(about.meta)}</p>` : ''}
+        ${about.desc ? `<p>${escapeHtml(about.desc)}</p>` : ''}
+        ${about.tags?.length ? `<p class="about-tags">${about.tags.map(t => escapeHtml(t)).join(' · ')}</p>` : ''}
+      </details>`
+}
+
 export function cardPage(card: CardRow, origin: string): string {
   const title = `${card.sender_name} sent you a card`
   const og = `
@@ -92,7 +110,7 @@ export function cardPage(card: CardRow, origin: string): string {
     <figcaption>
       <cite>${escapeHtml(card.artwork_title)}</cite>
       <span>${escapeHtml(card.artwork_artist)}</span>
-      <a href="${escapeHtml(artworkUrl(card))}" target="_blank" rel="noopener">${SOURCE_NAME[card.artwork_source] ?? ''}</a>
+      <a href="${escapeHtml(artworkUrl(card))}" target="_blank" rel="noopener">${SOURCE_NAME[card.artwork_source] ?? ''}</a>${aboutBlock(card)}
     </figcaption>
   </figure>
   <section class="card-message">

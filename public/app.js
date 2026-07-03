@@ -161,6 +161,7 @@ async function search(q) {
     metIdx: 0,
     smkPage: 0,
     smkDone: false,
+    vamTier: 0,
     vamPage: 0,
     vamDone: false,
     seen: new Set(), // dedupe across pages: paginated results can overlap
@@ -344,13 +345,17 @@ async function nextSmk() {
     }))
 }
 
-// V&A, London: native type filter; images served over IIIF
+// V&A, London: native type filter; images served over IIIF.
+// General q matches materials too ("lino cut on japan paper" for "japan"),
+// so scoped fields run as tiers first and full-text q is strictly last;
+// the seen-set in loadMore drops overlap between tiers.
+const VAM_TIERS = ['q_object_title', 'q_place_name', 'q_actor', 'q']
 async function nextVam() {
   if (state.vamDone) return []
   const page = ++state.vamPage
   const k = kind()
   const p = new URLSearchParams([
-    ['q', state.q],
+    [VAM_TIERS[state.vamTier], state.q],
     ['images_exist', '1'],
     ['page_size', String(BATCH)],
     ['page', String(page)],
@@ -358,7 +363,14 @@ async function nextVam() {
   ])
   const j = await (await fetch(`https://api.vam.ac.uk/v2/objects/search?${p}`)).json()
   const recs = j.records || []
-  if (recs.length < BATCH) state.vamDone = true
+  if (recs.length < BATCH) {
+    if (state.vamTier < VAM_TIERS.length - 1) {
+      state.vamTier++
+      state.vamPage = 0
+    } else {
+      state.vamDone = true
+    }
+  }
   return recs
     .filter(r => r._primaryImageId)
     .map(r => ({
@@ -545,6 +557,7 @@ async function sendCard() {
       senderName: $('sender').value,
       message: $('message').value,
       recipientEmail: $('recipient').value,
+      includeAbout: $('include-about').checked,
     }
     if ($('deliver-later').checked)
       body.deliverAt = new Date($('deliver-at').value).toISOString()

@@ -537,6 +537,26 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 .card-art figcaption span { display: block; margin-top: 2px; }
 .card-art figcaption a { display: inline-block; margin-top: 4px; color: rgba(242, 239, 228, 0.6); }
 
+/* optional museum notes: collapsed by default, quiet when open */
+.card-about { margin: 14px auto 0; max-width: 52ch; }
+.card-about summary {
+  cursor: pointer;
+  display: inline-block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: rgba(242, 239, 228, 0.55);
+}
+.card-about summary:hover { color: var(--wall-text); }
+.card-about p {
+  margin: 10px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  color: rgba(242, 239, 228, 0.8);
+}
+.card-about .about-tags { font-size: 0.74rem; color: rgba(242, 239, 228, 0.55); }
+
 .card-message {
   max-width: 560px;
   text-align: center;

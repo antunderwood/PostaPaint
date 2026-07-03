@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS cards (
   message         TEXT NOT NULL,
   recipient_email TEXT NOT NULL,
   resend_email_id TEXT,
+  artwork_about   TEXT,                          -- optional museum notes, JSON {meta, desc, tags[]}
   email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed
   deliver_at      TEXT,                          -- UTC, only for scheduled cards
   sent_at         TEXT,                          -- when the email actually went out

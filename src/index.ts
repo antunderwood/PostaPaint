@@ -148,6 +148,19 @@ interface Artwork {
   title: string
   artist: string
   imageUrl: string
+  about: string | null // JSON {meta, desc, tags[]}, shown on the card when the sender opts in
+}
+
+const stripTags = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+const clip = (s: string, n = 600) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
+
+function makeAbout(date?: string, medium?: string, desc?: string, tags?: string[]): string | null {
+  const about = {
+    meta: [date, medium].filter(Boolean).join(' · ') || undefined,
+    desc: desc ? clip(stripTags(desc)) : undefined,
+    tags: tags?.length ? tags.slice(0, 8) : undefined,
+  }
+  return about.meta || about.desc || about.tags ? JSON.stringify(about) : null
 }
 
 // Workers fetch sends no User-Agent by default and the AIC API 403s
@@ -183,6 +196,9 @@ async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork 
         image_thumbnail?: string
         titles?: { title?: string }[]
         artist?: string[]
+        production_date?: { period?: string }[]
+        techniques?: string[]
+        object_names?: { name?: string }[]
       }[]
     }
     const item = j.items?.[0]
@@ -191,6 +207,12 @@ async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork 
       title: item.titles?.[0]?.title || 'Untitled',
       artist: item.artist?.[0] || 'Unknown artist',
       imageUrl: item.image_thumbnail,
+      about: makeAbout(
+        item.production_date?.[0]?.period,
+        item.techniques?.join(', '),
+        undefined,
+        item.object_names?.map(n => n.name ?? '').filter(Boolean),
+      ),
     }
   }
   if (source === 'vam') {
@@ -204,15 +226,28 @@ async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork 
         titles?: { title?: string }[]
         objectType?: string
         artistMakerPerson?: { name?: { text?: string } }[]
+        productionDates?: { date?: { text?: string } }[]
+        materialsAndTechniques?: string
+        summaryDescription?: string
+        briefDescription?: string
+        styles?: { text?: string }[]
+        categories?: { text?: string }[]
       }
       meta?: { images?: { _iiif_image?: string } }
     }
     const iiif = j.meta?.images?._iiif_image
-    if (!iiif || !j.record) return null
+    const r = j.record
+    if (!iiif || !r) return null
     return {
-      title: j.record.titles?.[0]?.title || j.record.objectType || 'Untitled',
-      artist: j.record.artistMakerPerson?.[0]?.name?.text || 'Unknown artist',
+      title: r.titles?.[0]?.title || r.objectType || 'Untitled',
+      artist: r.artistMakerPerson?.[0]?.name?.text || 'Unknown artist',
       imageUrl: `${iiif.replace(/\/$/, '')}/full/!800,800/0/default.jpg`,
+      about: makeAbout(
+        r.productionDates?.[0]?.date?.text,
+        r.materialsAndTechniques,
+        r.summaryDescription || r.briefDescription,
+        [...(r.styles ?? []), ...(r.categories ?? [])].map(s => s.text ?? '').filter(Boolean),
+      ),
     }
   }
   if (source === 'met') {
@@ -227,19 +262,37 @@ async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork 
       primaryImage?: string
       title?: string
       artistDisplayName?: string
+      objectDate?: string
+      medium?: string
+      tags?: { term?: string }[] | null
     }
     if (!j.isPublicDomain) return null
     const imageUrl = j.primaryImageSmall || j.primaryImage
     if (!imageUrl) return null
-    return { title: j.title || 'Untitled', artist: j.artistDisplayName || 'Unknown artist', imageUrl }
+    return {
+      title: j.title || 'Untitled',
+      artist: j.artistDisplayName || 'Unknown artist',
+      imageUrl,
+      about: makeAbout(j.objectDate, j.medium, undefined, j.tags?.map(t => t.term ?? '').filter(Boolean)),
+    }
   }
   const res = await fetch(
-    `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain`,
+    `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain,date_display,medium_display,subject_titles,short_description,description`,
     { headers: MUSEUM_HEADERS, signal: TIMEOUT() },
   )
   if (!res.ok) return null
   const j = (await res.json()) as {
-    data?: { title?: string; artist_display?: string; image_id?: string; is_public_domain?: boolean }
+    data?: {
+      title?: string
+      artist_display?: string
+      image_id?: string
+      is_public_domain?: boolean
+      date_display?: string
+      medium_display?: string
+      subject_titles?: string[]
+      short_description?: string
+      description?: string
+    }
   }
   const d = j.data
   if (!d?.is_public_domain || !d.image_id) return null
@@ -248,6 +301,7 @@ async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork 
     // AIC appends nationality/dates on a second line
     artist: (d.artist_display || 'Unknown artist').split('\n')[0],
     imageUrl: `https://www.artic.edu/iiif/2/${d.image_id}/full/843,/0/default.jpg`,
+    about: makeAbout(d.date_display, d.medium_display, d.short_description || d.description, d.subject_titles),
   }
 }
 
@@ -330,7 +384,7 @@ async function me(req: Request, env: Env): Promise<Response> {
 // Send the email for an existing card row and record the outcome.
 // Shared by immediate sends, the cron dispatcher, and manual resends.
 async function dispatchCard(env: Env, card: CardRow, origin: string): Promise<boolean> {
-  const art = { title: card.artwork_title, artist: card.artwork_artist, imageUrl: card.image_url }
+  const art = { title: card.artwork_title, artist: card.artwork_artist, imageUrl: card.image_url, about: null }
   const museum = SOURCE_NAME[card.artwork_source] ?? 'the museum'
   const link = `${origin}/c/${card.id}`
   const emailId = await sendEmail(
@@ -372,6 +426,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     message?: string
     recipientEmail?: string
     deliverAt?: string
+    includeAbout?: boolean
   }>(req)
   const source = body?.source as SourceId
   const artworkId = String(body?.artworkId ?? '')
@@ -420,12 +475,14 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const id = crypto.randomUUID()
   await env.DB.prepare(
     `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
-                        image_url, sender_name, message, recipient_email, email_status, deliver_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+                        image_url, sender_name, message, recipient_email, email_status, deliver_at,
+                        artwork_about)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
   )
     .bind(
       id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
       senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
+      body?.includeAbout ? artwork.about : null,
     )
     .run()
 
