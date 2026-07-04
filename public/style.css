@@ -124,12 +124,15 @@ button {
 
 .lede { color: var(--stone); text-wrap: balance; margin: 0 0 32px; }
 
-#search-form { display: flex; gap: 0; max-width: 540px; border-bottom: 1px solid var(--ink); }
+#search-form { display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: 540px; border-bottom: 1px solid var(--ink); }
 
 #search-input {
-  flex: 1;
-  min-width: 0; /* flex items refuse to shrink below their default intrinsic
-                   width otherwise, overflowing the row on narrow screens */
+  /* basis keeps a usable typing width: once the kind selector and button
+     no longer fit alongside it, they wrap to their own row below instead
+     of squeezing the input down to a sliver. min-width: 0 is a second
+     line of defence for viewports narrower than the basis itself. */
+  flex: 1 1 160px;
+  min-width: 0;
   font: inherit;
   border: none;
   padding: 10px 2px;
@@ -138,6 +141,10 @@ button {
 }
 #search-input:focus-visible { outline: none; }
 #search-form:focus-within { border-bottom-color: var(--red); }
+
+/* kind selector + button move as one unit: either both fit alongside
+   the input, or both wrap to their own row together */
+.search-controls { display: flex; align-items: center; flex-shrink: 0; gap: 4px; }
 
 #search-form button {
   text-transform: uppercase;
@@ -158,8 +165,6 @@ button {
   letter-spacing: 0.1em;
   color: var(--stone);
   padding: 6px 12px;
-  margin: 0 10px 6px 0;
-  align-self: center;
   cursor: pointer;
 }
 #kind:hover, #kind:focus-visible { border-color: var(--red); color: var(--ink); outline: none; }

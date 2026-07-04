@@ -32,13 +32,15 @@
     <p class="lede">Choose a work from The&nbsp;Met, the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, SMK&nbsp;Copenhagen or the V&amp;A&nbsp;London, write a note, and we email your recipient a card. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
-      <select id="kind" aria-label="Kind of artwork">
-        <option value="all">All works</option>
-        <option value="painting">Paintings</option>
-        <option value="print">Prints &amp; drawings</option>
-        <option value="photo">Photographs</option>
-      </select>
-      <button type="submit">Search</button>
+      <div class="search-controls">
+        <select id="kind" aria-label="Kind of artwork">
+          <option value="all">All works</option>
+          <option value="painting">Paintings</option>
+          <option value="print">Prints &amp; drawings</option>
+          <option value="photo">Photographs</option>
+        </select>
+        <button type="submit">Search</button>
+      </div>
     </form>
     <div class="chips" id="chips" role="list" aria-label="Suggested searches"></div>
   </section>
