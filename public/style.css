@@ -1,4 +1,4 @@
-/* PostaPaint — gallery-white walls, one vermilion accent, exhibition-green card wall */
+/* PostaPaint: gallery-white walls, one vermilion accent, near-black card wall */
 
 /* Night gallery in dark: dark warm walls, artworks keep their lit white
    mats, the postcard stays paper. Card page (--wall) is unchanged.
@@ -363,14 +363,9 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .postcard textarea { font-family: var(--serif-text); resize: vertical; line-height: 1.6; }
 .postcard input:focus-visible, .postcard textarea:focus-visible { outline: none; border-bottom-color: var(--red); }
 
-.stamp {
-  margin: 0 0 4px auto;
-  padding: 5px;
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-  width: 104px;
-}
-.stamp img { display: block; width: 100%; }
+/* real postage in the corner; the image carries its own perforated edge */
+.stamp { margin: 0 0 4px auto; width: 96px; }
+.stamp img { display: block; width: 100%; transform: rotate(2.5deg); }
 
 .compose-caption { font-size: 0.8rem; color: var(--stone); margin: 6px 0 0; }
 
@@ -642,15 +637,16 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 }
 
 /* ---------- opening ceremony ----------
-   The reveal waits, paused, behind a sealed card front; opening lifts
-   the front away and the lights come up. */
+   The reveal waits, paused, behind the postcard's address side: divider,
+   postage, ruled address lines. Turning the card over starts the reveal
+   and the lights come up. */
 
 .card-view.sealed .card-art img,
 .card-view.sealed .card-art figcaption,
 .card-view.sealed .card-message,
 .card-view.sealed .card-footer { animation-play-state: paused; }
 
-.envelope {
+.cover {
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -662,26 +658,32 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   transition: opacity 0.5s ease 0.45s;
 }
 
-.card-front {
+/* a landscape postcard, back up, dropped on the doormat */
+.postcard-back {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  width: min(620px, 94vw);
+  aspect-ratio: 3 / 2; /* grows taller if the copy needs it */
+  padding: 0;
   background: var(--mat);
   color: #1b1b16;
-  padding: clamp(36px, 7vw, 64px) clamp(28px, 8vw, 80px);
-  display: grid;
-  gap: 14px;
-  justify-items: center;
-  text-align: center;
-  transform: rotate(-1.5deg);
-  transform-origin: left center;
+  text-align: left;
+  transform: rotate(-1deg);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
   cursor: pointer;
   transition: transform 0.9s cubic-bezier(0.6, 0.05, 0.3, 1), opacity 0.45s ease 0.6s;
 }
-/* when the cover swings past 90deg its back shows plain card stock,
-   not mirrored text: hide the children's back faces */
-.card-front > * { backface-visibility: hidden; }
-.card-front:hover .seal { background: #a52a18; }
+/* mid-turn the card shows plain stock, not mirrored text */
+.postcard-back > * { backface-visibility: hidden; }
 
-.envelope-eyebrow {
+.cover-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(18px, 5vw, 36px);
+}
+.cover-eyebrow {
   font-stretch: 125%;
   font-weight: 600;
   text-transform: uppercase;
@@ -689,38 +691,57 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   font-size: 0.7rem;
   color: var(--red);
 }
-.envelope-title {
+.cover-title {
   font-family: var(--serif);
-  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  font-size: clamp(1.15rem, 4.5vw, 1.9rem);
   line-height: 1.15;
 }
-.envelope-from {
+.cover-tease {
   font-family: var(--serif-text);
   font-style: italic;
-  font-size: 1rem;
+  font-size: 0.95rem;
   color: #6e6a60;
 }
-.seal {
+
+.cover-right {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 4vw, 26px);
+  border-left: 1px solid #ddd9cd; /* the divider every postcard back has */
+}
+.postage {
+  width: clamp(56px, 34%, 84px);
+  margin-left: auto;
+  transform: rotate(2.5deg);
+}
+.cover-address {
+  display: block;
   margin-top: 14px;
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
-  background: var(--red);
-  color: #fbfaf6;
-  display: grid;
-  place-items: center;
+  font-family: var(--serif-text);
+  font-style: italic;
+  font-size: 0.95rem;
+  overflow-wrap: break-word;
+}
+.cover-address > span {
+  display: block;
+  padding: 6px 2px;
+  border-bottom: 1px solid #ddd9cd; /* ruled address lines */
+}
+.cover-turn {
+  margin-top: auto;
+  padding-top: 14px;
   text-transform: uppercase;
   letter-spacing: 0.16em;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  box-shadow: 0 4px 14px rgba(27, 27, 22, 0.35);
-  transition: background 0.15s;
+  color: var(--red);
 }
+.postcard-back:hover .cover-turn { text-decoration: underline; text-underline-offset: 3px; }
 
-.envelope.opening { opacity: 0; pointer-events: none; }
-/* the cover swings open around its spine like a greeting card */
-.envelope.opening .card-front {
-  transform: rotate(-1.5deg) rotateY(-150deg);
+.cover.opening { opacity: 0; pointer-events: none; }
+/* turning the postcard over: a half-turn around its vertical axis */
+.cover.opening .postcard-back {
+  transform: rotate(-1deg) rotateY(-180deg);
   opacity: 0;
 }
 

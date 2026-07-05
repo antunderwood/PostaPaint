@@ -1,3 +1,5 @@
+import { MUSEUMS } from '../public/museums.js'
+
 export interface CardRow {
   id: string
   artwork_source: string
@@ -41,22 +43,8 @@ ${head}
 <body>${body}</body>
 </html>`
 
-export const SOURCE_NAME: Record<string, string> = {
-  met: 'The Metropolitan Museum of Art',
-  aic: 'Art Institute of Chicago',
-  smk: 'SMK, the National Gallery of Denmark',
-  vam: 'Victoria and Albert Museum',
-}
-
-const ARTWORK_URL: Record<string, (id: string) => string> = {
-  met: id => `https://www.metmuseum.org/art/collection/search/${id}`,
-  aic: id => `https://www.artic.edu/artworks/${id}`,
-  smk: id => `https://open.smk.dk/en/artwork/image/${id}`,
-  vam: id => `https://collections.vam.ac.uk/item/${id}`,
-}
-
 const artworkUrl = (card: CardRow) =>
-  (ARTWORK_URL[card.artwork_source] ?? (() => '/'))(card.artwork_id)
+  MUSEUMS[card.artwork_source]?.page(card.artwork_id) ?? '/'
 
 // Curated message styles, mirroring the client's set. Values here are
 // fixed internal constants, never user input, so building an inline
@@ -100,23 +88,29 @@ export function cardPage(card: CardRow, origin: string): string {
 <meta property="og:url" content="${escapeHtml(`${origin}/c/${card.id}`)}">
 <meta property="og:type" content="website">`
   // IIIF sources can serve the lightbox at double resolution
-  const bigImage = card.image_url
-    .replace('/843,/', '/1686,/') // AIC
-    .replace('!1024,', '!2048,') // SMK
-    .replace('!800,800', '!1600,1600') // V&A
+  const bigImage = MUSEUMS[card.artwork_source]?.lightboxImage(card.image_url) ?? card.image_url
   return layout(
     title,
     `
-<div class="envelope" id="envelope">
-  <button class="card-front" id="open-card">
-    <span class="envelope-eyebrow">postapaint</span>
-    <span class="envelope-title">You've been sent<br>a masterpiece</span>
-    <span class="envelope-from">from ${escapeHtml(card.sender_name)}</span>
-    <span class="seal">Open</span>
+<div class="cover" id="cover">
+  <button class="postcard-back" id="open-card">
+    <span class="cover-left">
+      <span class="cover-eyebrow">postapaint</span>
+      <span class="cover-title">You've been sent<br>a masterpiece</span>
+      <span class="cover-tease">A picture, and a note written just for you.</span>
+    </span>
+    <span class="cover-right">
+      <img class="postage" src="/stamp.png" alt="">
+      <span class="cover-address">
+        <span>to <strong>you</strong></span>
+        <span>from ${escapeHtml(card.sender_name)}</span>
+      </span>
+      <span class="cover-turn">Turn over</span>
+    </span>
   </button>
 </div>
 <noscript><style>
-.envelope { display: none; }
+.cover { display: none; }
 .card-view.sealed .card-art img, .card-view.sealed figcaption,
 .card-view.sealed .card-message, .card-view.sealed .card-footer { animation-play-state: running !important; }
 </style></noscript>
@@ -128,7 +122,7 @@ export function cardPage(card: CardRow, origin: string): string {
     <figcaption>
       <cite>${escapeHtml(card.artwork_title)}</cite>
       <span>${escapeHtml(card.artwork_artist)}</span>
-      <a href="${escapeHtml(artworkUrl(card))}" target="_blank" rel="noopener">${SOURCE_NAME[card.artwork_source] ?? ''}</a>${aboutBlock(card)}
+      <a href="${escapeHtml(artworkUrl(card))}" target="_blank" rel="noopener">${MUSEUMS[card.artwork_source]?.name ?? ''}</a>${aboutBlock(card)}
     </figcaption>
   </figure>
   <section class="card-message">
@@ -159,14 +153,14 @@ export function cardPage(card: CardRow, origin: string): string {
   box.addEventListener('cancel', e => { e.preventDefault(); go(false) })
   box.addEventListener('close', () => document.body.classList.remove('zoomed'))
 
-  // Opening ceremony: the reveal animations sit paused behind a sealed
-  // card front; opening swings it away and lets them play. A card opens
-  // like a card, every visit.
-  const envelope = document.getElementById('envelope')
+  // Opening ceremony: the reveal animations sit paused behind the
+  // postcard's address side; turning it over lets them play. A postcard
+  // gets turned over, every visit.
+  const cover = document.getElementById('cover')
   document.getElementById('open-card').addEventListener('click', () => {
     document.querySelector('.card-view').classList.remove('sealed')
-    envelope.classList.add('opening')
-    setTimeout(() => envelope.remove(), 1000)
+    cover.classList.add('opening')
+    setTimeout(() => cover.remove(), 1000)
   }, { once: true })
 })()
 </script>`,

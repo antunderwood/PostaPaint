@@ -1,6 +1,6 @@
 # PostaPaint
 
-Send e-cards of public-domain artworks from The Metropolitan Museum of Art and the Art Institute of Chicago. One Cloudflare Worker (static assets + API), D1 for storage, Resend for email, Turnstile against bots. Zero runtime dependencies.
+Send e-cards of public-domain artworks from The Metropolitan Museum of Art, the Art Institute of Chicago, SMK Copenhagen, and the V&A London. One Cloudflare Worker (static assets + API), D1 for storage, Resend for email, Turnstile against bots. Zero runtime dependencies.
 
 ## How it works
 
@@ -54,6 +54,7 @@ On localhost no email is sent at all: after "Email me a link", the sign-in link 
 
 ## Notes
 
+- Everything museum-specific (search, verification, URLs, image sizes) lives in `public/museums.js`, one adapter per museum, shared by the browser and the Worker. Adding a museum means adding one adapter there.
 - Artwork metadata is snapshotted into D1 at send time; images stay hotlinked from the museums (CC0, museum-sanctioned sizes).
 - The client only ever submits `{source, artworkId}`; the Worker re-fetches the artwork and enforces the public-domain flag server-side.
 - Sessions are stateless HMAC-signed cookies; rotating `SESSION_SECRET` signs everyone out.

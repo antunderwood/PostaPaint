@@ -1,5 +1,8 @@
 /* PostaPaint browse + compose. Museum APIs are CORS-open, so the browser
-   searches them directly; the Worker only ever sees {source, artworkId}. */
+   searches them directly; the Worker only ever sees {source, artworkId}.
+   Everything museum-specific lives in museums.js, shared with the Worker. */
+
+import { BATCH, MUSEUMS } from './museums.js'
 
 const $ = id => document.getElementById(id)
 const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonlight', 'garden', 'music', 'birds', 'winter', 'dance', 'mountains', 'japan']
@@ -180,32 +183,13 @@ function renderChips() {
 let searchSeq = 0
 let state = null // per-search pagination state
 let io = null
-const BATCH = 12
-
-// Work-type filter, mapped per museum. SMK and V&A filter server-side;
-// the Met and AIC APIs cannot combine type filters with our scoped
-// queries, so those two filter client-side on fields we fetch anyway.
-const KINDS = {
-  painting: { met: /painting/i, aic: ['Painting'], smk: 'maleri', vam: 'Painting' },
-  print: { met: /print|drawing/i, aic: ['Print', 'Drawing and Watercolor'], smk: 'grafik', vam: 'Print' },
-  photo: { met: /photograph/i, aic: ['Photograph'], smk: 'fotografi', vam: 'Photograph' },
-}
-const kind = () => KINDS[$('kind').value] || null
 
 async function search(q) {
   state = {
     q,
     seq: ++searchSeq,
-    aicPage: 0,
-    aicScoped: true, // scoped tier first; description tier once it runs dry
-    aicDone: false,
-    metIds: null, // Met returns the full id list up front; we page through it
-    metIdx: 0,
-    smkPage: 0,
-    smkDone: false,
-    vamTier: 0,
-    vamPage: 0,
-    vamDone: false,
+    // per-museum pagination state, owned and mutated by each adapter
+    m: Object.fromEntries(Object.keys(MUSEUMS).map(k => [k, {}])),
     seen: new Set(), // dedupe across pages: paginated results can overlap
     loading: false,
     shown: 0,
@@ -215,15 +199,7 @@ async function search(q) {
   await loadMore(true)
 }
 
-function exhausted() {
-  return (
-    state.aicDone &&
-    state.metIds !== null &&
-    state.metIdx >= state.metIds.length &&
-    state.smkDone &&
-    state.vamDone
-  )
-}
+const exhausted = () => Object.values(state.m).every(s => s.done)
 
 async function loadMore(first) {
   if (!state || state.loading || (!first && exhausted())) return
@@ -232,8 +208,11 @@ async function loadMore(first) {
   const placeholders = first ? [] : Array.from({ length: 4 }, skeleton)
   placeholders.forEach(p => $('grid').append(p))
   try {
+    const kindKey = $('kind').value === 'all' ? null : $('kind').value
     const lists = await Promise.all(
-      [nextAic, nextMet, nextSmk, nextVam].map(fn => fn().catch(() => [])),
+      Object.entries(state.m).map(([src, s]) =>
+        MUSEUMS[src].search(state.q, kindKey, s).catch(() => []),
+      ),
     )
     if (seq !== searchSeq) return
     placeholders.forEach(p => p.remove())
@@ -268,165 +247,6 @@ function skeleton() {
   return s
 }
 
-async function nextAic() {
-  if (state.aicDone) return []
-  const page = ++state.aicPage
-  // Two strict tiers. Scoped tier: multi_match on title/subject/artist
-  // (plain q also matches provenance etc. and floods results with junk).
-  // Description tier: only once the scoped tier is exhausted, so a
-  // description mention can never outrank a real match; the seen-set in
-  // loadMore drops any overlap. Public domain is filtered client-side
-  // because the query slot is taken.
-  const queryParams = state.aicScoped
-    ? [
-        ['query[multi_match][query]', state.q],
-        ['query[multi_match][fields][]', 'title^5'],
-        ['query[multi_match][fields][]', 'subject_titles^3'],
-        ['query[multi_match][fields][]', 'artist_title'],
-      ]
-    : [['query[match][description]', state.q]]
-  const p = new URLSearchParams([
-    ...queryParams,
-    ['fields', 'id,title,artist_display,image_id,is_public_domain,artwork_type_title'],
-    ['limit', String(BATCH)],
-    ['page', String(page)],
-  ])
-  const j = await (await fetch(`https://api.artic.edu/api/v1/artworks/search?${p}`)).json()
-  const data = j.data || []
-  if (data.length < BATCH) {
-    if (state.aicScoped) {
-      state.aicScoped = false
-      state.aicPage = 0
-    } else {
-      state.aicDone = true
-    }
-  }
-  const k = kind()
-  return data
-    .filter(d => d.image_id && d.is_public_domain && (!k || k.aic.includes(d.artwork_type_title)))
-    .map(d => ({
-      source: 'aic',
-      id: String(d.id),
-      title: d.title || 'Untitled',
-      artist: (d.artist_display || 'Unknown artist').split('\n')[0],
-      img: `https://www.artic.edu/iiif/2/${d.image_id}/full/400,/0/default.jpg`,
-    }))
-}
-
-async function nextMet() {
-  const base = 'https://collectionapi.metmuseum.org/public/collection/v1'
-  if (state.metIds === null) {
-    // Three scoped searches, most specific first: tags (pictures OF the
-    // query), title, then artistOrCulture (catches "japan", "egyptian",
-    // artist names). Plain q is deliberately absent: it matches any
-    // metadata (descriptions, provenance) and floods results with junk.
-    // hasImages is omitted because it nulls out combined with tags=true;
-    // images and public domain are enforced on the object fetch below.
-    const enc = encodeURIComponent(state.q)
-    const lists = await Promise.all(
-      // plain q (full-text: descriptions, provenance) is the LAST tier:
-      // its matches only surface after every scoped match is shown
-      ['tags=true', 'title=true', 'artistOrCulture=true', 'hasImages=true'].map(flag =>
-        fetch(`${base}/search?${flag}&q=${enc}`)
-          .then(r => r.json())
-          .then(j => j.objectIDs || [])
-          .catch(() => []),
-      ),
-    )
-    const seen = new Set()
-    state.metIds = lists.flat().filter(id => !seen.has(id) && seen.add(id))
-  }
-  const ids = state.metIds.slice(state.metIdx, state.metIdx + BATCH)
-  state.metIdx += BATCH
-  const objects = await Promise.all(
-    ids.map(id => fetch(`${base}/objects/${id}`).then(r => (r.ok ? r.json() : null)).catch(() => null)),
-  )
-  const k = kind()
-  return objects
-    .filter(
-      o =>
-        o &&
-        o.isPublicDomain &&
-        (o.primaryImageSmall || o.primaryImage) &&
-        (!k || k.met.test(`${o.classification || ''} ${o.objectName || ''}`)),
-    )
-    .map(o => ({
-      source: 'met',
-      id: String(o.objectID),
-      title: o.title || 'Untitled',
-      artist: o.artistDisplayName || 'Unknown artist',
-      img: o.primaryImageSmall || o.primaryImage,
-    }))
-}
-
-// SMK, Copenhagen: CC0 works, native public-domain and type filters
-async function nextSmk() {
-  if (state.smkDone) return []
-  const offset = state.smkPage * BATCH
-  state.smkPage++
-  const k = kind()
-  const filters = ['[public_domain:true]', '[has_image:true]', ...(k ? [`[object_names:${k.smk}]`] : [])].join(',')
-  // no lang param: it silently empties results
-  const p = new URLSearchParams([
-    ['keys', state.q],
-    ['filters', filters],
-    ['offset', String(offset)],
-    ['rows', String(BATCH)],
-  ])
-  const j = await (await fetch(`https://api.smk.dk/api/v1/art/search?${p}`)).json()
-  const items = j.items || []
-  if (items.length < BATCH || offset + items.length >= (j.found || 0)) state.smkDone = true
-  return items
-    .filter(i => i.image_thumbnail)
-    .map(i => ({
-      source: 'smk',
-      id: i.object_number,
-      title: (i.titles && i.titles[0] && i.titles[0].title) || 'Untitled',
-      artist: (i.artist && i.artist[0]) || 'Unknown artist',
-      img: i.image_thumbnail,
-    }))
-}
-
-// V&A, London: native type filter; images served over IIIF.
-// General q matches materials too ("lino cut on japan paper" for "japan"),
-// so scoped fields run as tiers first and full-text q is strictly last;
-// the seen-set in loadMore drops overlap between tiers. q_place_name was
-// tried and dropped: it filters, but misses records that plainly have a
-// matching placesOfOrigin (verified against a Hokusai work tagged Japan),
-// so it silently buried real matches behind an unreliably small tier.
-const VAM_TIERS = ['q_object_title', 'q_actor', 'q']
-async function nextVam() {
-  if (state.vamDone) return []
-  const page = ++state.vamPage
-  const k = kind()
-  const p = new URLSearchParams([
-    [VAM_TIERS[state.vamTier], state.q],
-    ['images_exist', '1'],
-    ['page_size', String(BATCH)],
-    ['page', String(page)],
-    ...(k ? [['kw_object_type', k.vam]] : []),
-  ])
-  const j = await (await fetch(`https://api.vam.ac.uk/v2/objects/search?${p}`)).json()
-  const recs = j.records || []
-  if (recs.length < BATCH) {
-    if (state.vamTier < VAM_TIERS.length - 1) {
-      state.vamTier++
-      state.vamPage = 0
-    } else {
-      state.vamDone = true
-    }
-  }
-  return recs
-    .filter(r => r._primaryImageId)
-    .map(r => ({
-      source: 'vam',
-      id: r.systemNumber,
-      title: r._primaryTitle || r.objectType || 'Untitled',
-      artist: (r._primaryMaker && r._primaryMaker.name) || 'Unknown artist',
-      img: `https://framemark.vam.ac.uk/collections/${r._primaryImageId}/full/!400,400/0/default.jpg`,
-    }))
-}
-
 const interleave = lists => {
   const out = []
   const longest = Math.max(...lists.map(l => l.length))
@@ -455,7 +275,7 @@ function workCard(w) {
   const artist = Object.assign(document.createElement('span'), { textContent: w.artist })
   const src = Object.assign(document.createElement('span'), {
     className: 'work-source',
-    textContent: { met: 'The Met', aic: 'Art Institute of Chicago', smk: 'SMK Copenhagen', vam: 'V&A London' }[w.source],
+    textContent: MUSEUMS[w.source].label,
   })
   cap.append(title, artist, src)
   btn.append(frame, cap)
@@ -465,67 +285,10 @@ function workCard(w) {
 
 /* ---------- artwork detail ---------- */
 
-const MUSEUM_PAGE = {
-  met: id => `https://www.metmuseum.org/art/collection/search/${id}`,
-  aic: id => `https://www.artic.edu/artworks/${id}`,
-  smk: id => `https://open.smk.dk/en/artwork/image/${id}`,
-  vam: id => `https://collections.vam.ac.uk/item/${id}`,
-}
-const MUSEUM_LABEL = { met: 'The Met', aic: 'Art Institute of Chicago', smk: 'SMK Copenhagen', vam: 'V&A London' }
-
-const stripHtml = html => new DOMParser().parseFromString(html || '', 'text/html').body.textContent || ''
-const clip = (s, n = 340) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
-
-// per-museum detail fetchers: {date, medium, desc, tags[]}
-const DETAILS = {
-  met: async id => {
-    const o = await (await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)).json()
-    return {
-      date: o.objectDate,
-      medium: o.medium,
-      desc: [o.objectName, o.culture].filter(Boolean).join(', '),
-      tags: (o.tags || []).map(t => t.term),
-    }
-  },
-  aic: async id => {
-    const j = await (await fetch(`https://api.artic.edu/api/v1/artworks/${id}?fields=date_display,medium_display,subject_titles,short_description,description`)).json()
-    const d = j.data || {}
-    return {
-      date: d.date_display,
-      medium: d.medium_display,
-      desc: clip(stripHtml(d.short_description || d.description)),
-      tags: d.subject_titles || [],
-    }
-  },
-  smk: async id => {
-    const j = await (await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}`)).json()
-    const i = (j.items || [])[0] || {}
-    return {
-      date: i.production_date && i.production_date[0] && i.production_date[0].period,
-      medium: (i.techniques || []).join(', '),
-      desc: '',
-      tags: (i.object_names || []).map(n => n.name),
-    }
-  },
-  vam: async id => {
-    const j = await (await fetch(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`)).json()
-    const r = j.record || {}
-    return {
-      date: r.productionDates && r.productionDates[0] && r.productionDates[0].date && r.productionDates[0].date.text,
-      medium: r.materialsAndTechniques,
-      desc: clip(stripHtml(r.summaryDescription || r.briefDescription)),
-      tags: [...(r.styles || []), ...(r.categories || [])].map(s => s.text).filter(Boolean),
-    }
-  },
-}
-
-// grid images are small; the detail view deserves more pixels
-const detailImage = w =>
-  w.img.replace('/full/400,/', '/full/843,/').replace('!400,400', '!800,800')
-
 async function openArtwork(w) {
   selected = w
-  $('art-img').src = detailImage(w)
+  // grid images are small; the detail view deserves more pixels
+  $('art-img').src = MUSEUMS[w.source].detailImage(w.img)
   $('art-img').alt = w.title
   $('art-title').textContent = w.title
   $('art-artist').textContent = w.artist
@@ -533,11 +296,12 @@ async function openArtwork(w) {
   $('art-desc').textContent = ''
   $('art-tags').replaceChildren()
   const link = $('art-link')
-  link.href = MUSEUM_PAGE[w.source](w.id)
-  link.textContent = `View at ${MUSEUM_LABEL[w.source]}`
+  link.href = MUSEUMS[w.source].page(w.id)
+  link.textContent = `View at ${MUSEUMS[w.source].label}`
   $('artwork').showModal()
   try {
-    const d = await DETAILS[w.source](w.id)
+    const d = await MUSEUMS[w.source].artwork(w.id)
+    if (!d) return
     w.about = d // cached for the compose preview, which reuses this fetch
     if (selected !== w) return // another artwork was opened meanwhile
     $('art-meta').textContent = [d.date, d.medium].filter(Boolean).join(' · ')
@@ -559,9 +323,9 @@ async function openArtwork(w) {
 function pick(w) {
   if (!me.email) return openLogin()
   selected = w
-  $('compose-thumb').src = w.img
-  $('compose-thumb').alt = w.title
-  $('compose-caption').textContent = `${w.title} — ${w.artist}`
+  // like a printed postcard back: the picture is on the front, the back
+  // carries postage and a printed credit line for what's on the front
+  $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist}`
   $('compose-error').textContent = ''
   $('sender').value ||= localStorage.senderName || ''
   renderRecipientChips()

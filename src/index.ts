@@ -6,7 +6,8 @@ import {
   verifyTurnstile,
   verifyWebhook,
 } from './auth'
-import { CardRow, SOURCE_NAME, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+import { CardRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+import { MUSEUMS } from '../public/museums.js'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
 const USER_DAILY = 10
@@ -16,7 +17,10 @@ const LOGIN_HOURLY = 3
 const HTML = { 'Content-Type': 'text/html; charset=utf-8' }
 // personal content: keep intermediaries and shared browser caches out of it
 const HTML_PRIVATE = { ...HTML, 'Cache-Control': 'private, no-store' }
-const BOT_RE = /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|linkedin/i
+// link-preview crawlers, corporate email link scanners, bare HTTP clients:
+// none of them are the recipient, so none may count as the first view
+const BOT_RE =
+  /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|skype|linkedin|proofpoint|mimecast|barracuda|urldefense|curl|wget|python|go-http|okhttp|headless/i
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -43,7 +47,9 @@ async function count(db: D1Database, sql: string, ...binds: unknown[]): Promise<
 }
 
 // Emails actually sent today (cards use sent_at, so scheduled cards count
-// on their delivery day) share the Resend 100/day budget with logins
+// on their delivery day) share the Resend 100/day budget with logins.
+// ponytail: check-then-act, not atomic; concurrent sends can overshoot the
+// cap by a request or two, which the 10-email headroom under 100 absorbs
 const globalDaily = (db: D1Database) =>
   count(
     db,
@@ -79,7 +85,8 @@ async function sendEmail(
 
 // Email HTML rules apply: table layout, inline styles, system fonts only
 // (webfonts are stripped by most clients). Colours mirror the site:
-// exhibition green masthead, mat-white panel, vermilion button.
+// near-black masthead, mat-white panel, vermilion button; the postage
+// stamp in the corner sets the postcard tone from the first contact.
 const emailShell = (heading: string, bodyHtml: string, cta: { label: string; link: string }, origin: string) => `<!doctype html>
 <html>
 <body style="margin:0;padding:0;background-color:#f0efe9">
@@ -89,8 +96,13 @@ const emailShell = (heading: string, bodyHtml: string, cta: { label: string; lin
     <tr><td align="center" style="background-color:#161513;padding:18px;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:5px;color:#ebe8dd">
       POSTAPAINT
     </td></tr>
-    <tr><td style="background-color:#fbfaf6;padding:36px 40px;font-family:Georgia,'Times New Roman',serif;color:#1b1b16">
-      <h1 style="margin:0 0 16px;font-size:24px;font-weight:normal;line-height:1.3">${heading}</h1>
+    <tr><td style="background-color:#fbfaf6;padding:30px 40px 36px;font-family:Georgia,'Times New Roman',serif;color:#1b1b16">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        <tr>
+          <td style="font-family:Georgia,'Times New Roman',serif;color:#1b1b16"><h1 style="margin:14px 0 16px;font-size:24px;font-weight:normal;line-height:1.3">${heading}</h1></td>
+          <td width="76" align="right" valign="top"><img src="${origin}/stamp.png" width="68" height="68" alt="" style="display:block"></td>
+        </tr>
+      </table>
       ${bodyHtml}
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px">
         <tr><td style="background-color:#c2321e;border-radius:2px">
@@ -151,13 +163,11 @@ interface Artwork {
   about: string | null // JSON {meta, desc, tags[]}, shown on the card when the sender opts in
 }
 
-const stripTags = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-const clip = (s: string, n = 600) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
-
+// desc arrives already HTML-stripped and clipped by the museum adapter
 function makeAbout(date?: string, medium?: string, desc?: string, tags?: string[]): string | null {
   const about = {
     meta: [date, medium].filter(Boolean).join(' · ') || undefined,
-    desc: desc ? clip(stripTags(desc)) : undefined,
+    desc: desc || undefined,
     tags: tags?.length ? tags.slice(0, 8) : undefined,
   }
   return about.meta || about.desc || about.tags ? JSON.stringify(about) : null
@@ -167,146 +177,28 @@ function makeAbout(date?: string, medium?: string, desc?: string, tags?: string[
 // UA-less requests (their docs ask consumers to identify themselves)
 const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flying-ant.uk)' }
 
-export type SourceId = 'met' | 'aic' | 'smk' | 'vam'
-const SOURCES: SourceId[] = ['met', 'aic', 'smk', 'vam']
-
 // curated card message styles; anything outside these sets falls back to
 // the default rather than reaching the database or the rendered HTML
 const FONT_KEYS = ['serif', 'garamond', 'script', 'sans']
 const COLOR_KEYS = ['ivory', 'gold', 'rose', 'blue']
 
 // The client only ever supplies {source, artworkId}. Everything else is
-// re-fetched here and openness is enforced server-side: an explicit
-// public-domain flag where the API has one (Met, AIC, SMK); the V&A has
-// no such flag, so its records are accepted with museum attribution.
-async function fetchArtwork(source: SourceId, id: string): Promise<Artwork | null> {
+// re-fetched via the shared museum adapter and openness is enforced
+// server-side on the adapter's publicDomain flag (the V&A adapter, whose
+// API has no such flag, accepts records with museum attribution).
+async function fetchArtwork(source: string, id: string): Promise<Artwork | null> {
   try {
-    return await fetchArtworkInner(source, id)
+    const rec = await MUSEUMS[source].artwork(id, { headers: MUSEUM_HEADERS, signal: TIMEOUT() })
+    if (!rec?.publicDomain || !rec.imageUrl) return null
+    return {
+      title: rec.title,
+      artist: rec.artist,
+      imageUrl: rec.imageUrl,
+      about: makeAbout(rec.date, rec.medium, rec.desc, rec.tags),
+    }
   } catch (e) {
     console.error('museum api error', source, id, e)
     return null
-  }
-}
-
-async function fetchArtworkInner(source: SourceId, id: string): Promise<Artwork | null> {
-  if (source === 'smk') {
-    const res = await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}`, {
-      headers: MUSEUM_HEADERS,
-      signal: TIMEOUT(),
-    })
-    if (!res.ok) return null
-    const j = (await res.json()) as {
-      items?: {
-        public_domain?: boolean
-        image_thumbnail?: string
-        titles?: { title?: string }[]
-        artist?: string[]
-        production_date?: { period?: string }[]
-        techniques?: string[]
-        object_names?: { name?: string }[]
-      }[]
-    }
-    const item = j.items?.[0]
-    if (!item?.public_domain || !item.image_thumbnail) return null
-    return {
-      title: item.titles?.[0]?.title || 'Untitled',
-      artist: item.artist?.[0] || 'Unknown artist',
-      imageUrl: item.image_thumbnail,
-      about: makeAbout(
-        item.production_date?.[0]?.period,
-        item.techniques?.join(', '),
-        undefined,
-        item.object_names?.map(n => n.name ?? '').filter(Boolean),
-      ),
-    }
-  }
-  if (source === 'vam') {
-    const res = await fetch(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`, {
-      headers: MUSEUM_HEADERS,
-      signal: TIMEOUT(),
-    })
-    if (!res.ok) return null
-    const j = (await res.json()) as {
-      record?: {
-        titles?: { title?: string }[]
-        objectType?: string
-        artistMakerPerson?: { name?: { text?: string } }[]
-        productionDates?: { date?: { text?: string } }[]
-        materialsAndTechniques?: string
-        summaryDescription?: string
-        briefDescription?: string
-        styles?: { text?: string }[]
-        categories?: { text?: string }[]
-      }
-      meta?: { images?: { _iiif_image?: string } }
-    }
-    const iiif = j.meta?.images?._iiif_image
-    const r = j.record
-    if (!iiif || !r) return null
-    return {
-      title: r.titles?.[0]?.title || r.objectType || 'Untitled',
-      artist: r.artistMakerPerson?.[0]?.name?.text || 'Unknown artist',
-      imageUrl: `${iiif.replace(/\/$/, '')}/full/!800,800/0/default.jpg`,
-      about: makeAbout(
-        r.productionDates?.[0]?.date?.text,
-        r.materialsAndTechniques,
-        r.summaryDescription || r.briefDescription,
-        [...(r.styles ?? []), ...(r.categories ?? [])].map(s => s.text ?? '').filter(Boolean),
-      ),
-    }
-  }
-  if (source === 'met') {
-    const res = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`, {
-      headers: MUSEUM_HEADERS,
-      signal: TIMEOUT(),
-    })
-    if (!res.ok) return null
-    const j = (await res.json()) as {
-      isPublicDomain?: boolean
-      primaryImageSmall?: string
-      primaryImage?: string
-      title?: string
-      artistDisplayName?: string
-      objectDate?: string
-      medium?: string
-      tags?: { term?: string }[] | null
-    }
-    if (!j.isPublicDomain) return null
-    const imageUrl = j.primaryImageSmall || j.primaryImage
-    if (!imageUrl) return null
-    return {
-      title: j.title || 'Untitled',
-      artist: j.artistDisplayName || 'Unknown artist',
-      imageUrl,
-      about: makeAbout(j.objectDate, j.medium, undefined, j.tags?.map(t => t.term ?? '').filter(Boolean)),
-    }
-  }
-  const res = await fetch(
-    `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain,date_display,medium_display,subject_titles,short_description,description`,
-    { headers: MUSEUM_HEADERS, signal: TIMEOUT() },
-  )
-  if (!res.ok) return null
-  const j = (await res.json()) as {
-    data?: {
-      title?: string
-      artist_display?: string
-      image_id?: string
-      is_public_domain?: boolean
-      date_display?: string
-      medium_display?: string
-      subject_titles?: string[]
-      short_description?: string
-      description?: string
-    }
-  }
-  const d = j.data
-  if (!d?.is_public_domain || !d.image_id) return null
-  return {
-    title: d.title || 'Untitled',
-    // AIC appends nationality/dates on a second line
-    artist: (d.artist_display || 'Unknown artist').split('\n')[0],
-    imageUrl: `https://www.artic.edu/iiif/2/${d.image_id}/full/843,/0/default.jpg`,
-    about: makeAbout(d.date_display, d.medium_display, d.short_description || d.description, d.subject_titles),
   }
 }
 
@@ -401,7 +293,7 @@ async function recipients(req: Request, env: Env): Promise<Response> {
 // Shared by immediate sends, the cron dispatcher, and manual resends.
 async function dispatchCard(env: Env, card: CardRow, origin: string): Promise<boolean> {
   const art = { title: card.artwork_title, artist: card.artwork_artist, imageUrl: card.image_url, about: null }
-  const museum = SOURCE_NAME[card.artwork_source] ?? 'the museum'
+  const museum = MUSEUMS[card.artwork_source]?.name ?? 'the museum'
   const link = `${origin}/c/${card.id}`
   const emailId = await sendEmail(
     env,
@@ -447,7 +339,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     messageFont?: string
     messageColor?: string
   }>(req)
-  const source = body?.source as SourceId
+  const source = String(body?.source ?? '')
   const artworkId = String(body?.artworkId ?? '')
   const senderName = (body?.senderName ?? '').trim()
   const message = (body?.message ?? '').trim()
@@ -455,7 +347,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
   const messageFont = FONT_KEYS.includes(body?.messageFont ?? '') ? body!.messageFont! : 'serif'
   const messageColor = COLOR_KEYS.includes(body?.messageColor ?? '') ? body!.messageColor! : 'ivory'
-  if (!SOURCES.includes(source)) return json({ error: 'Unknown artwork source.' }, 400)
+  if (!(source in MUSEUMS)) return json({ error: 'Unknown artwork source.' }, 400)
   // Met/AIC ids are numeric; SMK uses e.g. KMS1258, the V&A O131646
   if (!/^[\w.-]{1,40}$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
   if (!senderName || senderName.length > 100)
