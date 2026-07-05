@@ -65,7 +65,12 @@ button {
   letter-spacing: 0.22em;
   font-size: 0.85rem;
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
+/* the app icon, at text scale; rounded to echo its launcher shape */
+.wordmark .logo { width: 26px; height: 26px; border-radius: 6px; }
 
 .eyebrow, .field-label, .work-source, .badge, .chip {
   font-size: 0.7rem;

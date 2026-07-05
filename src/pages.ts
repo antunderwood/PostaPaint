@@ -213,7 +213,7 @@ export function historyPage(cards: CardRow[], email: string): string {
     'Your cards — PostaPaint',
     `
 <header class="site-header">
-  <a class="wordmark" href="/">postapaint</a>
+  <a class="wordmark" href="/"><img class="logo" src="/icon-192.png" alt="">postapaint</a>
   <nav>
     <a href="/">Send a card</a>
     <span class="me">${escapeHtml(email)}</span>
