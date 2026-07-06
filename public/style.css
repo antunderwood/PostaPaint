@@ -70,7 +70,7 @@ button {
   gap: 10px;
 }
 /* the app icon, at text scale; rounded to echo its launcher shape */
-.wordmark .logo { width: 26px; height: 26px; border-radius: 6px; }
+.wordmark .logo { width: 36px; height: 36px; border-radius: 8px; }
 
 .eyebrow, .field-label, .work-source, .badge, .chip {
   font-size: 0.7rem;
