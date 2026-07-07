@@ -44,7 +44,7 @@ const layout = (title: string, body: string, head = '') => `<!doctype html>
 <title>${escapeHtml(title)}</title>
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161513">
-<script>const t = localStorage.theme; if (t) document.documentElement.dataset.theme = t</script>
+<script>try { const t = localStorage.theme; if (t) document.documentElement.dataset.theme = t } catch {}</script>
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -194,6 +194,12 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
 </dialog>
 <script>
 (() => {
+  // storage-blocked browsers throw on localStorage access; degrade to no
+  // remembered name rather than breaking the reply form and lightbox
+  const ls = {
+    get(k) { try { return localStorage.getItem(k) } catch { return null } },
+    set(k, v) { try { localStorage.setItem(k, v) } catch {} },
+  }
   const box = document.getElementById('lightbox')
   // body.zoomed hands the view-transition-name from the framed image to
   // the lightbox image, so the browser morphs one into the other
@@ -227,7 +233,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
   if (form) {
     const name = document.getElementById('reply-name')
     const note = document.getElementById('reply-message')
-    name.value = localStorage.replyName || ''
+    name.value = ls.get('replyName') || ''
     form.addEventListener('submit', async e => {
       e.preventDefault()
       if (!form.reportValidity()) return
@@ -249,7 +255,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
           err.textContent = j.error || 'The note could not be sent. Try again.'
           return
         }
-        localStorage.replyName = name.value
+        ls.set('replyName', name.value)
         const li = document.createElement('li')
         li.className = 'reply'
         const text = Object.assign(document.createElement('p'), { className: 'reply-text', textContent: note.value })

@@ -5,6 +5,15 @@
 import { BATCH, MUSEUMS } from './museums.js'
 
 const $ = id => document.getElementById(id)
+
+// localStorage access throws in storage-blocked browsers (locked-down
+// profiles, some embedded webviews); treat storage as absent rather than
+// letting this module fail to evaluate and leave a blank page
+const store = {
+  get(k) { try { return localStorage.getItem(k) } catch { return null } },
+  set(k, v) { try { localStorage.setItem(k, v) } catch {} },
+}
+
 const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonlight', 'garden', 'music', 'birds', 'winter', 'dance', 'mountains', 'japan']
 
 let me = { email: null, sitekey: '' }
@@ -32,8 +41,8 @@ const COLOR_HEX = { ivory: '#ebe8dd', gold: '#e0bd80', rose: '#e37a63', blue: '#
 // paper (the wall-tuned hues above are unreadable there); ivory's paper
 // equivalent is just the page's own ink, since ivory means "no colour"
 const PAPER_COLOR_HEX = { ivory: '#1b1b16', gold: '#8a6a2b', rose: '#a8402c', blue: '#345f8f' }
-let messageFont = localStorage.messageFont in FONT_STYLES ? localStorage.messageFont : 'serif'
-let messageColor = localStorage.messageColor in COLOR_HEX ? localStorage.messageColor : 'ivory'
+let messageFont = store.get('messageFont') in FONT_STYLES ? store.get('messageFont') : 'serif'
+let messageColor = store.get('messageColor') in COLOR_HEX ? store.get('messageColor') : 'ivory'
 let selected = null
 let turnstileWidget = null
 let turnstileToken = ''
@@ -123,14 +132,14 @@ async function init() {
   document.querySelectorAll('.style-font').forEach(b =>
     b.addEventListener('click', () => {
       messageFont = b.dataset.font
-      localStorage.messageFont = messageFont
+      store.set('messageFont', messageFont)
       refreshStylePicker()
     }),
   )
   document.querySelectorAll('.style-color').forEach(b =>
     b.addEventListener('click', () => {
       messageColor = b.dataset.color
-      localStorage.messageColor = messageColor
+      store.set('messageColor', messageColor)
       refreshStylePicker()
     }),
   )
@@ -162,7 +171,7 @@ function themeToggle() {
   b.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
-    localStorage.theme = next
+    store.set('theme', next)
     paint()
   })
   paint()
@@ -348,7 +357,7 @@ function pick(w) {
   // carries postage and a printed credit line for what's on the front
   $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist}`
   $('compose-error').textContent = ''
-  $('sender').value ||= localStorage.senderName || localStorage.replyName || ''
+  $('sender').value ||= store.get('senderName') || store.get('replyName') || ''
   if (replyCtx) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
@@ -486,7 +495,7 @@ async function sendCard() {
       err.textContent = j.error || 'Something went wrong.'
       return
     }
-    localStorage.senderName = $('sender').value
+    store.set('senderName', $('sender').value)
     if (!replyCtx) {
       // the server upserted this recipient regardless of email outcome;
       // mirror that locally so it shows as a chip without a re-fetch
