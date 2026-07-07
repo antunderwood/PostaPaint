@@ -1,5 +1,14 @@
 import { MUSEUMS } from '../public/museums.js'
 
+// a card link can only hold so many notes; index.ts enforces this cap
+export const REPLIES_PER_CARD = 5
+
+export interface ReplyRow {
+  name: string
+  message: string
+  created_at: string
+}
+
 export interface CardRow {
   id: string
   artwork_source: string
@@ -14,6 +23,8 @@ export interface CardRow {
   artwork_about?: string | null
   message_font?: string
   message_color?: string
+  reply_to_card_id?: string | null
+  reply_count?: number
   email_status: string
   deliver_at: string | null
   sent_at: string | null
@@ -81,8 +92,44 @@ function aboutBlock(card: CardRow): string {
       </details>`
 }
 
-export function cardPage(card: CardRow, origin: string): string {
+// Replies live on the same wall as the card, like notes pinned beside it.
+// Everything here is server-stored text, escaped on the way out.
+const replyLi = (r: ReplyRow) => `
+    <li class="reply">
+      <p class="reply-text">${escapeHtml(r.message).replace(/\n/g, '<br>')}</p>
+      <p class="reply-from">— ${escapeHtml(r.name)} · ${friendlyDate(r.created_at)}</p>
+    </li>`
+
+function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
+  const cardBackHref = escapeHtml(
+    `/?reply=${card.id}&to=${encodeURIComponent(card.sender_name)}`,
+  )
+  const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
+  return `
+  <section class="card-replies" id="replies">
+    <ul class="reply-list" id="reply-list">${replies.map(replyLi).join('')}</ul>
+    ${
+      replies.length >= REPLIES_PER_CARD
+        ? `<p class="write-back-label">This card carries all the notes it can hold, but you can still ${cardBackLink}.</p>`
+        : `
+    <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(card.sender_name)}</p>
+    <form id="reply-form" novalidate>
+      <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…" aria-label="Your note"></textarea>
+      <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name">
+      <div class="reply-actions">
+        <button class="send" type="submit">Send the note</button>
+        <span class="reply-or">or ${cardBackLink}</span>
+      </div>
+      <p class="form-error" id="reply-error" role="alert"></p>
+    </form>`
+    }
+  </section>`
+}
+
+export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): string {
   const title = `${card.sender_name} sent you a card`
+  // the sender's name, made safe to embed inside the page's inline script
+  const senderJs = JSON.stringify(card.sender_name).replace(/</g, '\\u003c')
   const og = `
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="A personal note is waiting on the back.">
@@ -113,8 +160,8 @@ export function cardPage(card: CardRow, origin: string): string {
 </div>
 <noscript><style>
 .cover { display: none; }
-.card-view.sealed .card-art img, .card-view.sealed figcaption,
-.card-view.sealed .card-message, .card-view.sealed .card-footer { animation-play-state: running !important; }
+.card-view.sealed .card-art img, .card-view.sealed figcaption, .card-view.sealed .card-message,
+.card-view.sealed .card-replies, .card-view.sealed .card-footer { animation-play-state: running !important; }
 </style></noscript>
 <main class="card-view sealed">
   <figure class="card-art">
@@ -131,6 +178,7 @@ export function cardPage(card: CardRow, origin: string): string {
     <p class="card-text" style="${messageStyle(card)}">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
     <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
   </section>
+  ${writeBackBlock(card, replies)}
   <footer class="card-footer">
     <a class="wordmark" href="/">postapaint</a>
     <span>send your own card, free</span>
@@ -163,7 +211,59 @@ export function cardPage(card: CardRow, origin: string): string {
     document.querySelector('.card-view').classList.remove('sealed')
     cover.classList.add('opening')
     setTimeout(() => cover.remove(), 1000)
+    // the sender's "read the reply" email links to #replies; honour it
+    // once the card is open (the fixed cover swallows the initial jump)
+    if (location.hash === '#replies')
+      setTimeout(() => document.getElementById('replies').scrollIntoView({ behavior: 'smooth' }), 900)
   }, { once: true })
+
+  // Write back: post the note, pin it to the wall in place, thank the writer
+  const form = document.getElementById('reply-form')
+  if (form) {
+    const name = document.getElementById('reply-name')
+    const note = document.getElementById('reply-message')
+    name.value = localStorage.replyName || ''
+    form.addEventListener('submit', async e => {
+      e.preventDefault()
+      if (!form.reportValidity()) return
+      const btn = form.querySelector('.send')
+      const err = document.getElementById('reply-error')
+      err.textContent = ''
+      btn.disabled = true
+      btn.textContent = 'Sending…'
+      try {
+        const res = await fetch('/api/cards/${card.id}/reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name.value, message: note.value }),
+        }).catch(() => null)
+        const j = res ? await res.json().catch(() => ({})) : {}
+        if (!res || !res.ok) {
+          btn.disabled = false
+          btn.textContent = 'Send the note'
+          err.textContent = j.error || 'The note could not be sent. Try again.'
+          return
+        }
+        localStorage.replyName = name.value
+        const li = document.createElement('li')
+        li.className = 'reply'
+        const text = Object.assign(document.createElement('p'), { className: 'reply-text', textContent: note.value })
+        text.style.whiteSpace = 'pre-line'
+        const from = Object.assign(document.createElement('p'), { className: 'reply-from', textContent: '— ' + name.value })
+        li.append(text, from)
+        document.getElementById('reply-list').append(li)
+        document.getElementById('write-back-label').remove()
+        form.replaceWith(Object.assign(document.createElement('p'), {
+          className: 'write-back-label',
+          textContent: 'Your note is pinned to the card, and ' + ${senderJs} + ' has been told by email.',
+        }))
+      } catch {
+        btn.disabled = false
+        btn.textContent = 'Send the note'
+        err.textContent = 'The note could not be sent. Try again.'
+      }
+    })
+  }
 })()
 </script>`,
     og,
@@ -205,6 +305,7 @@ export function historyPage(cards: CardRow[], email: string): string {
     <div class="history-status">
       <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(statusLabel)}</span>
       ${scheduled ? '' : `<span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'card viewed' : 'not viewed yet'}</span>`}
+      ${c.reply_count ? `<a class="badge badge-replied" href="/c/${c.id}#replies">${c.reply_count} ${c.reply_count === 1 ? 'reply' : 'replies'}</a>` : ''}
     </div>
   </li>`
     })

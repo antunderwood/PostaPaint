@@ -10,6 +10,15 @@ const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonl
 let me = { email: null, sitekey: '' }
 let recipients = [] // previously sent-to {name, email}, for one-click reuse in compose
 
+// "Send a card back": /?reply=<cardId>&to=<senderName>. The name is
+// display-only; the server resolves the real address from the card id,
+// so the original sender's email never reaches this browser.
+const replyCtx = (() => {
+  const p = new URLSearchParams(location.search)
+  const id = p.get('reply')
+  return id && /^[0-9a-f-]{36}$/.test(id) ? { id, to: (p.get('to') || 'the sender').slice(0, 100) } : null
+})()
+
 // curated card styles: fonts pair a family with whether it wants italic;
 // colours are pre-checked for contrast against the card's dark wall
 const FONT_STYLES = {
@@ -63,6 +72,15 @@ async function init() {
   }
   renderNav()
   renderChips()
+  if (replyCtx) {
+    const b = $('reply-banner')
+    b.hidden = false
+    b.append(
+      'You are sending a card back to ',
+      Object.assign(document.createElement('strong'), { textContent: replyCtx.to }),
+      '. Pick an artwork below and write your note; we know where it is going.',
+    )
+  }
   if (!me.email) loadTurnstileScript()
   search(TERMS[Math.floor(Math.random() * TERMS.length)])
 
@@ -327,7 +345,16 @@ function pick(w) {
   // carries postage and a printed credit line for what's on the front
   $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist}`
   $('compose-error').textContent = ''
-  $('sender').value ||= localStorage.senderName || ''
+  $('sender').value ||= localStorage.senderName || localStorage.replyName || ''
+  if (replyCtx) {
+    // the address side is already written: hide the fields (disabled
+    // inputs are skipped by form validation) and show who it goes to
+    $('recipient-name').hidden = $('recipient').hidden = true
+    $('recipient-name').disabled = $('recipient').disabled = true
+    $('reply-to-line').hidden = false
+    $('reply-to-line').textContent = `${replyCtx.to} — a card back, for the one they sent you`
+    $('message').value ||= `Dear ${replyCtx.to},\n\n`
+  }
   renderRecipientChips()
   refreshStylePicker()
   $('compose-form').hidden = false
@@ -360,7 +387,7 @@ function refreshStylePicker() {
 function renderRecipientChips() {
   const box = $('recipient-chips')
   box.replaceChildren()
-  box.hidden = recipients.length === 0
+  box.hidden = recipients.length === 0 || !!replyCtx
   for (const r of recipients) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: r.name })
     b.addEventListener('click', () => {
@@ -390,7 +417,7 @@ function showPreview(e) {
   $('preview-text').style.fontStyle = chosenFont.italic ? 'italic' : 'normal'
   $('preview-text').style.color = COLOR_HEX[messageColor]
   $('preview-from').textContent = `— ${$('sender').value}`
-  const to = `${$('recipient-name').value} <${$('recipient').value}>`
+  const to = replyCtx ? replyCtx.to : `${$('recipient-name').value} <${$('recipient').value}>`
   $('preview-note').textContent = $('deliver-later').checked
     ? `To ${to}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : `To ${to}, delivered now`
@@ -427,11 +454,14 @@ async function sendCard() {
       artworkId: selected.id,
       senderName: $('sender').value,
       message: $('message').value,
-      recipientName: $('recipient-name').value,
-      recipientEmail: $('recipient').value,
       includeAbout: $('include-about').checked,
       messageFont,
       messageColor,
+    }
+    if (replyCtx) body.replyTo = replyCtx.id
+    else {
+      body.recipientName = $('recipient-name').value
+      body.recipientEmail = $('recipient').value
     }
     if ($('deliver-later').checked)
       body.deliverAt = new Date($('deliver-at').value).toISOString()
@@ -454,17 +484,21 @@ async function sendCard() {
       return
     }
     localStorage.senderName = $('sender').value
-    // the server upserted this recipient regardless of email outcome;
-    // mirror that locally so it shows as a chip without a re-fetch
-    recipients = recipients.filter(r => r.email !== $('recipient').value)
-    recipients.unshift({ name: $('recipient-name').value, email: $('recipient').value })
+    if (!replyCtx) {
+      // the server upserted this recipient regardless of email outcome;
+      // mirror that locally so it shows as a chip without a re-fetch
+      recipients = recipients.filter(r => r.email !== $('recipient').value)
+      recipients.unshift({ name: $('recipient-name').value, email: $('recipient').value })
+    }
+    // in reply mode this browser only ever knows the sender's name
+    const toWhom = replyCtx ? replyCtx.to : $('recipient').value
     const link = `${location.origin}/c/${j.id}`
     // three honest outcomes: sent, scheduled, or created-but-email-failed
     if (j.scheduled) {
       $('done-heading').textContent = 'Card scheduled'
       $('done-detail').innerHTML = ''
       $('done-detail').append(
-        `We will email ${$('recipient').value} on `,
+        `We will email ${toWhom} on `,
         Object.assign(document.createElement('strong'), {
           textContent: new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }),
         }),
@@ -473,13 +507,13 @@ async function sendCard() {
     } else if (j.error) {
       $('done-heading').textContent = 'Card created, but the email failed'
       $('done-detail').textContent =
-        `We could not email ${$('recipient').value}. Retry from Your cards, or share the link below yourself.`
+        `We could not email ${toWhom}. Retry from Your cards, or share the link below yourself.`
     } else {
-      $('done-heading').textContent = 'Card sent'
+      $('done-heading').textContent = replyCtx ? 'Your card is on its way back' : 'Card sent'
       $('done-detail').innerHTML = ''
       $('done-detail').append(
         'We emailed ',
-        Object.assign(document.createElement('strong'), { textContent: $('recipient').value }),
+        Object.assign(document.createElement('strong'), { textContent: toWhom }),
         '. You can also share the link yourself:',
       )
     }

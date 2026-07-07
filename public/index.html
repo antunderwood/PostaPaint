@@ -31,6 +31,7 @@
   <section class="hero">
     <p class="eyebrow">Public-domain art, delivered as a card</p>
     <h1>Send a masterpiece.</h1>
+    <p class="reply-banner" id="reply-banner" hidden></p>
     <p class="lede">Choose a work from The&nbsp;Met, the Art&nbsp;Institute&nbsp;of&nbsp;Chicago, SMK&nbsp;Copenhagen or the V&amp;A&nbsp;London, write your note on the back, and we post the card to your recipient's inbox. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
@@ -98,7 +99,8 @@
           <img src="/stamp.png" alt="">
         </figure>
         <p class="compose-caption" id="compose-caption"></p>
-        <label class="field-label" for="recipient-name">To</label>
+        <label class="field-label" id="to-label" for="recipient-name">To</label>
+        <p class="reply-to-line" id="reply-to-line" hidden></p>
         <div class="chips" id="recipient-chips" role="list" aria-label="Previous recipients" hidden></div>
         <input id="recipient-name" required maxlength="100" placeholder="Recipient's name" autocomplete="off">
         <input id="recipient" type="email" required placeholder="name@example.com" autocomplete="off">

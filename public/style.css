@@ -649,6 +649,7 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 .card-view.sealed .card-art img,
 .card-view.sealed .card-art figcaption,
 .card-view.sealed .card-message,
+.card-view.sealed .card-replies,
 .card-view.sealed .card-footer { animation-play-state: paused; }
 
 .cover {
@@ -749,6 +750,99 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   transform: rotate(-1deg) rotateY(-180deg);
   opacity: 0;
 }
+
+/* ---------- writing back ----------
+   Replies are small paper notes pinned to the wall beside the card;
+   the reply form writes on the wall itself, in ruled postcard lines. */
+
+.card-replies {
+  width: min(560px, 100%);
+  margin-top: clamp(32px, 6vh, 56px);
+  padding-top: 28px;
+  border-top: 1px solid rgba(242, 239, 228, 0.18);
+  animation: fadeup 0.9s ease-out 2.2s both;
+}
+
+.reply-list { list-style: none; margin: 0; padding: 0; }
+.reply-list:empty { display: none; }
+
+.reply {
+  background: var(--mat);
+  color: #1b1b16;
+  padding: 16px 20px;
+  margin: 0 0 18px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  transform: rotate(-0.6deg);
+}
+.reply:nth-child(even) { transform: rotate(0.5deg); }
+.reply-text {
+  font-family: var(--serif-text);
+  font-style: italic;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+.reply-from {
+  margin: 10px 0 0;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+  color: #6e6a60;
+}
+
+.write-back-label {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem;
+  color: rgba(242, 239, 228, 0.55);
+  margin: 6px 0 4px;
+}
+.write-back-label a { color: rgba(242, 239, 228, 0.8); }
+
+#reply-form { display: flex; flex-direction: column; }
+#reply-form textarea, #reply-form input {
+  font: inherit;
+  color: var(--wall-text);
+  background: none;
+  border: none;
+  border-bottom: 1px solid rgba(242, 239, 228, 0.3); /* ruled postcard lines */
+  padding: 8px 0;
+}
+#reply-form textarea { font-family: var(--serif-text); font-style: italic; line-height: 1.6; resize: vertical; }
+#reply-form textarea::placeholder, #reply-form input::placeholder { color: rgba(242, 239, 228, 0.4); }
+#reply-form textarea:focus-visible, #reply-form input:focus-visible { outline: none; border-bottom-color: var(--red); }
+
+.reply-actions { display: flex; align-items: center; gap: 16px; }
+.reply-actions .send { margin-top: 20px; }
+.reply-or {
+  margin-top: 20px;
+  font-size: 0.85rem;
+  color: rgba(242, 239, 228, 0.6);
+}
+.reply-or a, .reply-card { color: rgba(242, 239, 228, 0.85); text-decoration-color: rgba(242, 239, 228, 0.35); }
+
+/* ---------- reply mode on the main page ---------- */
+
+.reply-banner {
+  max-width: 540px;
+  margin: 0 0 28px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--red);
+  background: light-dark(#faf4f0, #201b17);
+  font-size: 0.95rem;
+}
+
+.reply-to-line {
+  font-family: var(--serif-text);
+  font-style: italic;
+  margin: 4px 0 0;
+  padding: 6px 2px;
+  border-bottom: 1px solid #ddd9cd; /* the ruled address line, pre-written */
+}
+
+.badge-replied { text-decoration: none; }
+.badge-replied::before { content: '↩ '; color: var(--red); }
 
 /* ---------- history ---------- */
 

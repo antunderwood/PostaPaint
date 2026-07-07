@@ -6,7 +6,7 @@ import {
   verifyTurnstile,
   verifyWebhook,
 } from './auth'
-import { CardRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 import { MUSEUMS } from '../public/museums.js'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
@@ -54,7 +54,8 @@ const globalDaily = (db: D1Database) =>
   count(
     db,
     `SELECT (SELECT count(*) FROM cards WHERE sent_at > date('now'))
-          + (SELECT count(*) FROM login_tokens WHERE created_at > date('now')) AS n`,
+          + (SELECT count(*) FROM login_tokens WHERE created_at > date('now'))
+          + (SELECT count(*) FROM replies WHERE created_at > date('now')) AS n`,
   )
 
 async function sendEmail(
@@ -155,6 +156,20 @@ const cardEmailText = (sender: string, art: Artwork, museum: string, link: strin
   `${sender} sent you a card on PostaPaint, featuring "${art.title}" by ${art.artist} ` +
   `(${museum}, public domain). ${sender} wrote you a personal note on the back. ` +
   `Open your card: ${link}`
+
+// Same teaser-plus-link discipline as the card email: the reply text
+// itself never travels in the email, it waits on the card page.
+const replyEmailHtml = (replier: string, link: string, origin: string) =>
+  emailShell(
+    `${escapeHtml(replier)} wrote back`,
+    `<p style="margin:0;font-size:16px;line-height:1.6">${escapeHtml(replier)} read your card
+     and left a note on it for you.</p>`,
+    { label: 'Read the reply', link },
+    origin,
+  )
+
+const replyEmailText = (replier: string, link: string) =>
+  `${replier} read your PostaPaint card and wrote a reply on it. Read it here: ${link}`
 
 interface Artwork {
   title: string
@@ -338,13 +353,28 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     includeAbout?: boolean
     messageFont?: string
     messageColor?: string
+    replyTo?: string
   }>(req)
   const source = String(body?.source ?? '')
   const artworkId = String(body?.artworkId ?? '')
   const senderName = (body?.senderName ?? '').trim()
   const message = (body?.message ?? '').trim()
-  const recipientName = (body?.recipientName ?? '').trim()
-  const recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
+  let recipientName = (body?.recipientName ?? '').trim()
+  let recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
+  // "Send a card back": the client names only the original card; the
+  // recipient is resolved here so the sender's email never reaches the
+  // replier's browser.
+  const replyTo = /^[0-9a-f-]{36}$/.test(body?.replyTo ?? '') ? body!.replyTo! : null
+  if (replyTo) {
+    const orig = await env.DB.prepare(
+      `SELECT c.sender_name, u.email FROM cards c JOIN users u ON u.id = c.user_id WHERE c.id = ?1`,
+    )
+      .bind(replyTo)
+      .first<{ sender_name: string; email: string }>()
+    if (!orig) return json({ error: 'The card you are replying to no longer exists.' }, 400)
+    recipientName = orig.sender_name
+    recipientEmail = orig.email
+  }
   const messageFont = FONT_KEYS.includes(body?.messageFont ?? '') ? body!.messageFont! : 'serif'
   const messageColor = COLOR_KEYS.includes(body?.messageColor ?? '') ? body!.messageColor! : 'ivory'
   if (!(source in MUSEUMS)) return json({ error: 'Unknown artwork source.' }, 400)
@@ -392,22 +422,25 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   await env.DB.prepare(
     `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
                         image_url, sender_name, message, recipient_email, email_status, deliver_at,
-                        artwork_about, message_font, message_color)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+                        artwork_about, message_font, message_color, reply_to_card_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
   )
     .bind(
       id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
       senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
-      body?.includeAbout ? artwork.about : null, messageFont, messageColor,
+      body?.includeAbout ? artwork.about : null, messageFont, messageColor, replyTo,
     )
     .run()
-  // remembered for one-click reuse in compose; name is refreshed each send
-  await env.DB.prepare(
-    `INSERT INTO recipients (user_id, email, name, last_used_at) VALUES (?1, ?2, ?3, datetime('now'))
-     ON CONFLICT(user_id, email) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at`,
-  )
-    .bind(uid, recipientEmail, recipientName)
-    .run()
+  // remembered for one-click reuse in compose; name is refreshed each send.
+  // Not for card-backs: the resolved address must stay out of the replier's
+  // recipient chips, which would expose it.
+  if (!replyTo)
+    await env.DB.prepare(
+      `INSERT INTO recipients (user_id, email, name, last_used_at) VALUES (?1, ?2, ?3, datetime('now'))
+       ON CONFLICT(user_id, email) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at`,
+    )
+      .bind(uid, recipientEmail, recipientName)
+      .run()
 
   if (deliverAt) return json({ id, scheduled: true, deliverAt })
 
@@ -448,6 +481,43 @@ async function cancelCard(req: Request, env: Env, id: string): Promise<Response>
   return json({ ok: true })
 }
 
+// Written reply from the recipient. Unauthenticated by design: holding
+// the card link is the proof you were sent the card. The reply is stored
+// and shown on the card page; the sender gets a teaser email with a link.
+async function replyToCard(req: Request, env: Env, id: string, origin: string): Promise<Response> {
+  const body = await readJson<{ name?: string; message?: string }>(req)
+  const name = (body?.name ?? '').trim()
+  const message = (body?.message ?? '').trim()
+  if (!name || name.length > 100) return json({ error: 'Your name is required (100 characters max).' }, 400)
+  if (!message || message.length > 500)
+    return json({ error: 'A note is required (500 characters max).' }, 400)
+  const card = await env.DB.prepare(
+    `SELECT c.id, c.recipient_email, u.email AS sender_email FROM cards c
+     JOIN users u ON u.id = c.user_id WHERE c.id = ?1 AND c.email_status != 'scheduled'`,
+  )
+    .bind(id)
+    .first<{ id: string; recipient_email: string; sender_email: string }>()
+  if (!card) return json({ error: 'Card not found.' }, 404)
+  if ((await count(env.DB, `SELECT count(*) n FROM replies WHERE card_id = ?1`, id)) >= REPLIES_PER_CARD)
+    return json({ error: 'This card already carries as many notes as it can hold.' }, 429)
+  await env.DB.prepare(`INSERT INTO replies (id, card_id, name, message) VALUES (?1, ?2, ?3, ?4)`)
+    .bind(crypto.randomUUID(), id, name, message)
+    .run()
+  // Notify the sender if the budget allows; the reply is already on the
+  // card either way, and the sender's history page shows a reply badge.
+  if ((await globalDaily(env.DB)) < GLOBAL_DAILY) {
+    const link = `${origin}/c/${id}#replies`
+    await sendEmail(
+      env,
+      card.sender_email,
+      `${name} wrote back`,
+      replyEmailHtml(name, link, origin),
+      replyEmailText(name, link),
+    )
+  }
+  return json({ ok: true })
+}
+
 async function cardView(req: Request, env: Env, id: string, origin: string): Promise<Response> {
   const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(id).first<CardRow>()
   if (!card) return new Response(notFoundPage(), { status: 404, headers: HTML })
@@ -459,7 +529,12 @@ async function cardView(req: Request, env: Env, id: string, origin: string): Pro
       .bind(id)
       .run()
   }
-  return new Response(cardPage(card, origin), { headers: HTML_PRIVATE })
+  const { results: replies } = await env.DB.prepare(
+    `SELECT name, message, created_at FROM replies WHERE card_id = ?1 ORDER BY created_at`,
+  )
+    .bind(id)
+    .all<ReplyRow>()
+  return new Response(cardPage(card, replies, origin), { headers: HTML_PRIVATE })
 }
 
 async function history(req: Request, env: Env): Promise<Response> {
@@ -470,7 +545,8 @@ async function history(req: Request, env: Env): Promise<Response> {
     .first<{ email: string }>()
   if (!user) return new Response(null, { status: 302, headers: { Location: '/' } })
   const { results } = await env.DB.prepare(
-    `SELECT * FROM cards WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 100`,
+    `SELECT *, (SELECT count(*) FROM replies r WHERE r.card_id = cards.id) AS reply_count
+     FROM cards WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 100`,
   )
     .bind(uid)
     .all<CardRow>()
@@ -530,11 +606,13 @@ export default {
       if (p === '/api/me') return await me(req, env)
       if (p === '/api/recipients') return await recipients(req, env)
       if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
-      const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel)$/)
+      const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel|reply)$/)
       if (action && req.method === 'POST')
         return action[2] === 'resend'
           ? await resendCard(req, env, action[1], url.origin)
-          : await cancelCard(req, env, action[1])
+          : action[2] === 'cancel'
+            ? await cancelCard(req, env, action[1])
+            : await replyToCard(req, env, action[1], url.origin)
       if (p === '/api/webhooks/resend' && req.method === 'POST') return await webhook(req, env)
       if (p.startsWith('/c/')) return await cardView(req, env, p.slice(3), url.origin)
       if (p === '/history') return await history(req, env)

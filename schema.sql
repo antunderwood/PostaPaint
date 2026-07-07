@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS cards (
   message_color   TEXT NOT NULL DEFAULT 'ivory', -- ivory | gold | rose | blue
   email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed
   deliver_at      TEXT,                          -- UTC, only for scheduled cards
+  reply_to_card_id TEXT,                         -- set when this card was sent back in reply to another
   sent_at         TEXT,                          -- when the email actually went out
   opened_at       TEXT,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
@@ -40,6 +41,17 @@ CREATE INDEX IF NOT EXISTS idx_cards_resend ON cards(resend_email_id);
 CREATE INDEX IF NOT EXISTS idx_cards_deliver ON cards(email_status, deliver_at);
 CREATE INDEX IF NOT EXISTS idx_cards_sent ON cards(sent_at);
 CREATE INDEX IF NOT EXISTS idx_login_tokens_email ON login_tokens(email, created_at);
+
+-- Written replies from recipients, shown on the card page. The card link
+-- itself is the capability to reply, so there is no user_id here.
+CREATE TABLE IF NOT EXISTS replies (
+  id         TEXT PRIMARY KEY,
+  card_id    TEXT NOT NULL REFERENCES cards(id),
+  name       TEXT NOT NULL,
+  message    TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_replies_card ON replies(card_id, created_at);
 
 -- Recipients a user has previously sent to, for one-click reuse in compose.
 CREATE TABLE IF NOT EXISTS recipients (
