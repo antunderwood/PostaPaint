@@ -357,7 +357,7 @@ function pick(w) {
   // carries postage and a printed credit line for what's on the front
   $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist}`
   $('compose-error').textContent = ''
-  $('sender').value ||= store.get('senderName') || store.get('replyName') || ''
+  $('sender').value ||= store.get('senderName') || ''
   if (replyCtx) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
