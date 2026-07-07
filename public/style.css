@@ -820,7 +820,9 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   font-size: 0.85rem;
   color: rgba(242, 239, 228, 0.6);
 }
+.reply-or a { margin-left: 6px; }
 .reply-or a, .reply-card { color: rgba(242, 239, 228, 0.85); text-decoration-color: rgba(242, 239, 228, 0.35); }
+.reply-or-hint { color: rgba(242, 239, 228, 0.4); }
 
 /* ---------- reply mode on the main page ---------- */
 
@@ -843,6 +845,12 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 
 .badge-replied { text-decoration: none; }
 .badge-replied::before { content: '↩ '; color: var(--red); }
+
+.badge-inreply { text-decoration: none; }
+.badge-inreply::before { content: '↪ '; color: var(--red); }
+
+.badge-cameback { text-decoration: none; }
+.badge-cameback::before { content: '✉ '; color: var(--red); }
 
 /* ---------- history ---------- */
 

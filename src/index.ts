@@ -140,21 +140,26 @@ const loginEmailHtml = (link: string, origin: string) =>
 // The artwork details are server-verified facts, safe to include, and
 // give the email enough legitimate specifics not to read as a bare link.
 // Deliberately no artwork image: the card page's reveal is the moment.
-const cardEmailHtml = (sender: string, art: Artwork, museum: string, link: string, origin: string) =>
+// `back` marks a card sent in reply to one you sent: the heading and the
+// note line say so, closing the loop for the original sender.
+const cardEmailHtml = (sender: string, art: Artwork, museum: string, link: string, origin: string, back = false) =>
   emailShell(
-    `${escapeHtml(sender)} sent you a card`,
+    `${escapeHtml(sender)} sent you a card${back ? ' back' : ''}`,
     `<p style="margin:0 0 12px;font-size:16px;line-height:1.6">On the front:
      <em>${escapeHtml(art.title)}</em> by ${escapeHtml(art.artist)}, from the open-access
      collection of ${escapeHtml(museum)}.</p>
-     <p style="margin:0;font-size:16px;line-height:1.6">${escapeHtml(sender)} wrote you a
-     personal note on the back.</p>`,
+     <p style="margin:0;font-size:16px;line-height:1.6">${
+       back
+         ? `${escapeHtml(sender)} read the card you sent and wrote one back.`
+         : `${escapeHtml(sender)} wrote you a personal note on the back.`
+     }</p>`,
     { label: 'Open your card', link },
     origin,
   )
 
-const cardEmailText = (sender: string, art: Artwork, museum: string, link: string) =>
-  `${sender} sent you a card on PostaPaint, featuring "${art.title}" by ${art.artist} ` +
-  `(${museum}, public domain). ${sender} wrote you a personal note on the back. ` +
+const cardEmailText = (sender: string, art: Artwork, museum: string, link: string, back = false) =>
+  `${sender} sent you a card${back ? ' back' : ''} on PostaPaint, featuring "${art.title}" by ${art.artist} ` +
+  `(${museum}, public domain). ${back ? `${sender} read the card you sent and wrote one back.` : `${sender} wrote you a personal note on the back.`} ` +
   `Open your card: ${link}`
 
 // Same teaser-plus-link discipline as the card email: the reply text
@@ -310,12 +315,13 @@ async function dispatchCard(env: Env, card: CardRow, origin: string): Promise<bo
   const art = { title: card.artwork_title, artist: card.artwork_artist, imageUrl: card.image_url, about: null }
   const museum = MUSEUMS[card.artwork_source]?.name ?? 'the museum'
   const link = `${origin}/c/${card.id}`
+  const back = !!card.reply_to_card_id
   const emailId = await sendEmail(
     env,
     card.recipient_email,
-    `${card.sender_name} sent you a card`,
-    cardEmailHtml(card.sender_name, art, museum, link, origin),
-    cardEmailText(card.sender_name, art, museum, link),
+    `${card.sender_name} sent you a card${back ? ' back' : ''}`,
+    cardEmailHtml(card.sender_name, art, museum, link, origin, back),
+    cardEmailText(card.sender_name, art, museum, link, back),
   )
   if (!emailId) {
     await env.DB.prepare(`UPDATE cards SET email_status = 'failed' WHERE id = ?1`).bind(card.id).run()
@@ -505,17 +511,20 @@ async function replyToCard(req: Request, env: Env, id: string, origin: string): 
     .run()
   // Notify the sender if the budget allows; the reply is already on the
   // card either way, and the sender's history page shows a reply badge.
+  let emailed = false
   if ((await globalDaily(env.DB)) < GLOBAL_DAILY) {
     const link = `${origin}/c/${id}#replies`
-    await sendEmail(
+    emailed = !!(await sendEmail(
       env,
       card.sender_email,
       `${name} wrote back`,
       replyEmailHtml(name, link, origin),
       replyEmailText(name, link),
-    )
+    ))
   }
-  return json({ ok: true })
+  // emailed drives the confirmation wording: never claim we told the sender
+  // when the budget was spent or Resend refused the send
+  return json({ ok: true, emailed })
 }
 
 async function cardView(req: Request, env: Env, id: string, origin: string): Promise<Response> {
@@ -545,7 +554,9 @@ async function history(req: Request, env: Env): Promise<Response> {
     .first<{ email: string }>()
   if (!user) return new Response(null, { status: 302, headers: { Location: '/' } })
   const { results } = await env.DB.prepare(
-    `SELECT *, (SELECT count(*) FROM replies r WHERE r.card_id = cards.id) AS reply_count
+    `SELECT *,
+       (SELECT count(*) FROM replies r WHERE r.card_id = cards.id) AS reply_count,
+       (SELECT b.id FROM cards b WHERE b.reply_to_card_id = cards.id ORDER BY b.created_at DESC LIMIT 1) AS reply_card_id
      FROM cards WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 100`,
   )
     .bind(uid)

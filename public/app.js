@@ -75,13 +75,16 @@ async function init() {
   if (replyCtx) {
     const b = $('reply-banner')
     b.hidden = false
-    b.append(
-      'You are sending a card back to ',
-      Object.assign(document.createElement('strong'), { textContent: replyCtx.to }),
-      '. Pick an artwork below and write your note; we know where it is going.',
-    )
+    const who = Object.assign(document.createElement('strong'), { textContent: replyCtx.to })
+    // front-load the sign-in: a card back needs an account, so signed-out
+    // repliers are told and prompted now, not after they have picked art
+    if (me.email)
+      b.append('You are sending a card back to ', who, '. Pick an artwork below and write your note; we know where it is going.')
+    else
+      b.append('To send a card back to ', who, ", sign in first, then pick an artwork and write your note. We already know where it's going.")
   }
   if (!me.email) loadTurnstileScript()
+  if (replyCtx && !me.email) openLogin()
   search(TERMS[Math.floor(Math.random() * TERMS.length)])
 
   $('search-form').addEventListener('submit', e => {

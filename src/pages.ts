@@ -25,6 +25,7 @@ export interface CardRow {
   message_color?: string
   reply_to_card_id?: string | null
   reply_count?: number
+  reply_card_id?: string | null // id of a card sent back in answer to this one
   email_status: string
   deliver_at: string | null
   sent_at: string | null
@@ -104,13 +105,17 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
   const cardBackHref = escapeHtml(
     `/?reply=${card.id}&to=${encodeURIComponent(card.sender_name)}`,
   )
+  // The two responses are deliberately unequal: a note is anonymous and
+  // posts here; a card back opens the composer and needs a sign-in. Say so
+  // on the link so the heavier path is not mistaken for a peer of the note.
   const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
+  const cardBackHint = 'choose your own artwork, you sign in first'
   return `
   <section class="card-replies" id="replies">
     <ul class="reply-list" id="reply-list">${replies.map(replyLi).join('')}</ul>
     ${
       replies.length >= REPLIES_PER_CARD
-        ? `<p class="write-back-label">This card carries all the notes it can hold, but you can still ${cardBackLink}.</p>`
+        ? `<p class="write-back-label">This card carries all the notes it can hold, but you can still ${cardBackLink} (${cardBackHint}).</p>`
         : `
     <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(card.sender_name)}</p>
     <form id="reply-form" novalidate>
@@ -118,7 +123,7 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
       <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name">
       <div class="reply-actions">
         <button class="send" type="submit">Send the note</button>
-        <span class="reply-or">or ${cardBackLink}</span>
+        <span class="reply-or">or ${cardBackLink} <span class="reply-or-hint">(${cardBackHint})</span></span>
       </div>
       <p class="form-error" id="reply-error" role="alert"></p>
     </form>`
@@ -255,7 +260,9 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
         document.getElementById('write-back-label').remove()
         form.replaceWith(Object.assign(document.createElement('p'), {
           className: 'write-back-label',
-          textContent: 'Your note is pinned to the card, and ' + ${senderJs} + ' has been told by email.',
+          textContent: j.emailed
+            ? 'Your note is pinned to the card, and ' + ${senderJs} + ' has been told by email.'
+            : 'Your note is pinned to the card. ' + ${senderJs} + ' will see it next time they open it.',
         }))
       } catch {
         btn.disabled = false
@@ -306,6 +313,8 @@ export function historyPage(cards: CardRow[], email: string): string {
       <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(statusLabel)}</span>
       ${scheduled ? '' : `<span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'card viewed' : 'not viewed yet'}</span>`}
       ${c.reply_count ? `<a class="badge badge-replied" href="/c/${c.id}#replies">${c.reply_count} ${c.reply_count === 1 ? 'reply' : 'replies'}</a>` : ''}
+      ${c.reply_to_card_id ? `<a class="badge badge-inreply" href="/c/${escapeHtml(c.reply_to_card_id)}">in reply to their card</a>` : ''}
+      ${c.reply_card_id ? `<a class="badge badge-cameback" href="/c/${escapeHtml(c.reply_card_id)}">a card came back</a>` : ''}
     </div>
   </li>`
     })
