@@ -355,7 +355,8 @@ function pick(w) {
   selected = w
   // like a printed postcard back: the picture is on the front, the back
   // carries postage and a printed credit line for what's on the front
-  $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist}`
+  // the printed credit line names the source museum, like a real postcard
+  $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist} · ${MUSEUMS[w.source].label}`
   $('compose-error').textContent = ''
   $('sender').value ||= store.get('senderName') || ''
   if (replyCtx) {

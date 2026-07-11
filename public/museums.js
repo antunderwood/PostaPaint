@@ -21,19 +21,69 @@
      search() and artwork() above; all three live here on purpose, so
      a size change cannot silently break the upscaling. */
 
-export const BATCH = 12
+// Per-museum page size. Seven museums interleave, so each contributes a
+// modest slice per scroll batch; the IntersectionObserver's 800px margin
+// prefetches the next batch before the visitor reaches the bottom.
+export const BATCH = 8
 
 const stripTags = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const clip = (s, n = 600) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
 
-// Work-type filter, one column per museum. SMK and V&A filter
-// server-side; the Met and AIC APIs cannot combine type filters with
-// our scoped queries, so those two filter client-side on fields the
-// search fetches anyway.
+// Work-type filter, one column per museum. SMK, V&A, CMA, Wellcome and
+// the Rijksmuseum filter server-side; the Met and AIC APIs cannot
+// combine type filters with our scoped queries, so those two filter
+// client-side on fields the search fetches anyway.
 const KINDS = {
-  painting: { met: /painting/i, aic: ['Painting'], smk: 'maleri', vam: 'Painting' },
-  print: { met: /print|drawing/i, aic: ['Print', 'Drawing and Watercolor'], smk: 'grafik', vam: 'Print' },
-  photo: { met: /photograph/i, aic: ['Photograph'], smk: 'fotografi', vam: 'Photograph' },
+  painting: { met: /painting/i, aic: ['Painting'], smk: 'maleri', vam: 'Painting', cma: 'Painting', wellcome: 'Paintings', rijks: 'painting' },
+  print: { met: /print|drawing/i, aic: ['Print', 'Drawing and Watercolor'], smk: 'grafik', vam: 'Print', cma: 'Print', wellcome: 'Prints,Etchings,Engravings,Lithographs', rijks: 'print' },
+  photo: { met: /photograph/i, aic: ['Photograph'], smk: 'fotografi', vam: 'Photograph', cma: 'Photograph', wellcome: 'Photographs', rijks: 'photograph' },
+}
+
+/* ---- Rijksmuseum Linked Art plumbing ----
+   The search API returns bare object ids; each work resolves in three
+   small hops: object (title, creator, date, description, all inline) ->
+   visual item (the licence) -> digital object (the IIIF image URL).
+   English content is marked with the Getty AAT language id. */
+const RIJKS_EN = '300388277'
+const rijksName = names => {
+  const named = (names || []).filter(n => n.type === 'Name')
+  const en = named.find(n => (n.language || []).some(l => (l.id || '').includes(RIJKS_EN)))
+  return (en || named[0])?.content
+}
+const rijksLd = (url, init) =>
+  fetch(url, { ...init, headers: { ...(init && init.headers), Accept: 'application/ld+json' } }).then(
+    r => (r.ok ? r.json() : null),
+  )
+
+/** Resolve one Rijksmuseum object id; null unless public domain with an image. */
+async function rijksResolve(id, init) {
+  const o = await rijksLd(`https://id.rijksmuseum.nl/${id}`, init)
+  const visual = o?.shows?.[0]?.id ? await rijksLd(o.shows[0].id, init) : null
+  // ponytail: licence check by substring; classified_as carries a
+  // creativecommons.org/publicdomain/... id when the image is open
+  if (!visual || !JSON.stringify(visual.subject_to || []).includes('publicdomain')) return null
+  const digital = visual.digitally_shown_by?.[0]?.id ? await rijksLd(visual.digitally_shown_by[0].id, init) : null
+  const imgMax = digital?.access_point?.[0]?.id // .../full/max/0/default.jpg
+  if (!imgMax) return null
+  const parts = o.produced_by ? [o.produced_by, ...(o.produced_by.part || [])] : []
+  const creator = parts.flatMap(p => p?.carried_out_by || [])[0]
+  const notation =
+    (creator?.notation || []).find(n => n['@language'] === 'en') || (creator?.notation || [])[0]
+  const descParts = (o.subject_of || []).flatMap(su => su.part || [])
+  const desc =
+    (descParts.find(p => (p.language || []).some(l => (l.id || '').includes(RIJKS_EN))) || descParts[0])
+      ?.content
+  return {
+    publicDomain: true, // enforced above
+    title: rijksName(o.identified_by) || 'Untitled',
+    artist: notation?.['@value'] || 'Unknown artist',
+    img: imgMax.replace('/full/max/', '/full/400,/'),
+    imageUrl: imgMax.replace('/full/max/', '/full/843,/'),
+    date: rijksName(o.produced_by?.timespan?.identified_by),
+    medium: (o.made_of || []).map(m => m._label).filter(Boolean).join(', '),
+    desc: clip(stripTags(desc || '')),
+    tags: [],
+  }
 }
 
 // V&A scoped fields run as tiers first and full-text q is strictly last:
@@ -329,6 +379,183 @@ export const MUSEUMS = {
         desc: clip(stripTags(r.summaryDescription || r.briefDescription || '')),
         tags: [...(r.styles || []), ...(r.categories || [])].map(t => t.text).filter(Boolean),
       }
+    },
+  },
+
+  // Cleveland Museum of Art: CC0-only and has-image filters are native,
+  // and the accession number doubles as the public page slug
+  cma: {
+    name: 'The Cleveland Museum of Art',
+    label: 'Cleveland Museum of Art',
+    page: id => `https://www.clevelandart.org/art/${id}`,
+    // the CDN serves fixed renditions: web (~900px) covers grid and card
+    detailImage: url => url,
+    lightboxImage: url => url.replace('_web.jpg', '_print.jpg'),
+
+    async search(q, kindKey, s) {
+      if (s.done) return []
+      const skip = (s.page ?? 0) * BATCH
+      s.page = (s.page ?? 0) + 1
+      const p = new URLSearchParams([
+        ['q', q],
+        ['has_image', '1'],
+        ['cc0_only', '1'],
+        ['limit', String(BATCH)],
+        ['skip', String(skip)],
+        // only the fields the grid needs: keeps each page small
+        ['fields', 'accession_number,title,creators,images'],
+        ...(kindKey ? [['type', KINDS[kindKey].cma]] : []),
+      ])
+      const j = await (await fetch(`https://openaccess-api.clevelandart.org/api/artworks/?${p}`)).json()
+      const data = j.data || []
+      if (data.length < BATCH || skip + data.length >= (j.info?.total ?? 0)) s.done = true
+      return data
+        .filter(d => d.images?.web?.url && d.accession_number)
+        .map(d => ({
+          source: 'cma',
+          id: d.accession_number,
+          title: d.title || 'Untitled',
+          // creators arrive as "Name (nationality, dates)": keep the name
+          artist: (d.creators?.[0]?.description || 'Unknown artist').replace(/\s*\(.*$/, ''),
+          img: d.images.web.url,
+        }))
+    },
+
+    async artwork(id, init) {
+      const res = await fetch(
+        `https://openaccess-api.clevelandart.org/api/artworks/${encodeURIComponent(id)}`,
+        init,
+      )
+      if (!res.ok) return null
+      const d = (await res.json()).data
+      if (!d?.images?.web?.url) return null
+      return {
+        publicDomain: d.share_license_status === 'CC0',
+        title: d.title || 'Untitled',
+        artist: (d.creators?.[0]?.description || 'Unknown artist').replace(/\s*\(.*$/, ''),
+        imageUrl: d.images.web.url,
+        date: d.creation_date,
+        medium: d.technique,
+        desc: clip(stripTags(d.description || '')),
+        tags: [d.culture].flat().filter(Boolean),
+      }
+    },
+  },
+
+  // Wellcome Collection, London: scientific and medical illustration,
+  // natural history, maps. The images endpoint carries a licence per
+  // image; only Public Domain Mark works are requested.
+  wellcome: {
+    name: 'Wellcome Collection',
+    label: 'Wellcome Collection',
+    // id is "{imageId}_{workId}": the image id drives the API and IIIF,
+    // the work id builds the public page
+    page: id => {
+      const [img, work] = id.split('_')
+      return `https://wellcomecollection.org/works/${work}/images?id=${img}`
+    },
+    detailImage: url => url.replace('/!400,400/', '/!800,800/'),
+    lightboxImage: url => url.replace('/!800,800/', '/!1600,1600/'),
+
+    async search(q, kindKey, s) {
+      if (s.done) return []
+      s.page = (s.page ?? 0) + 1
+      const p = new URLSearchParams([
+        ['query', q],
+        ['locations.license', 'pdm'],
+        ['pageSize', String(BATCH)],
+        ['page', String(s.page)],
+        ['include', 'source.contributors'],
+        ...(kindKey ? [['source.genres.label', KINDS[kindKey].wellcome]] : []),
+      ])
+      const j = await (await fetch(`https://api.wellcomecollection.org/catalogue/v2/images?${p}`)).json()
+      const results = j.results || []
+      if (s.page >= (j.totalPages ?? 1)) s.done = true
+      return results.map(r => ({
+        source: 'wellcome',
+        id: `${r.id}_${r.source.id}`,
+        title: r.source.title || 'Untitled',
+        artist: r.source.contributors?.[0]?.agent?.label || 'Unknown artist',
+        img: r.thumbnail.url.replace('/info.json', '/full/!400,400/0/default.jpg'),
+      }))
+    },
+
+    async artwork(id, init) {
+      const imgId = id.split('_')[0]
+      const res = await fetch(
+        `https://api.wellcomecollection.org/catalogue/v2/images/${encodeURIComponent(imgId)}?include=source.contributors,source.genres,source.subjects`,
+        init,
+      )
+      if (!res.ok) return null
+      const r = await res.json()
+      const base = r.thumbnail?.url?.replace('/info.json', '')
+      if (!base) return null
+      return {
+        publicDomain: ['pdm', 'cc0'].includes(r.thumbnail.license?.id),
+        title: r.source?.title || 'Untitled',
+        artist: r.source?.contributors?.[0]?.agent?.label || 'Unknown artist',
+        imageUrl: `${base}/full/!800,800/0/default.jpg`,
+        medium: (r.source?.genres || []).map(g => g.label).join(', '),
+        desc: '',
+        tags: (r.source?.subjects || []).map(t => t.label).filter(Boolean),
+      }
+    },
+  },
+
+  // Rijksmuseum, Amsterdam. The search API is fielded (no free-text q),
+  // so the query runs as tiers like the V&A: title, then creator, then
+  // description; the caller's seen-set drops overlap. Each search page
+  // holds 100 bare ids, so one cheap fetch feeds many batches; only
+  // BATCH works are resolved per call (three small hops each, see
+  // rijksResolve above), which keeps scrolling smooth without bulk
+  // fetching works the visitor may never reach.
+  rijks: {
+    name: 'The Rijksmuseum, Amsterdam',
+    label: 'Rijksmuseum',
+    // serves JSON to the API and 303s browsers to the museum's own page
+    page: id => `https://id.rijksmuseum.nl/${id}`,
+    detailImage: url => url.replace('/full/400,/', '/full/843,/'),
+    lightboxImage: url => url.replace('/843,/', '/1686,/'),
+
+    async search(q, kindKey, s) {
+      if (s.done) return []
+      const TIERS = ['title', 'creator', 'description']
+      s.tier ??= 0
+      s.queue ??= []
+      // top up the id queue from the current tier's pages
+      while (s.queue.length < BATCH && s.tier < TIERS.length) {
+        const url =
+          s.next ??
+          `https://data.rijksmuseum.nl/search/collection?${new URLSearchParams([
+            [TIERS[s.tier], q],
+            ['imageAvailable', 'true'],
+            ...(kindKey ? [['type', KINDS[kindKey].rijks]] : []),
+          ])}`
+        const j = await (await fetch(url)).json()
+        s.queue.push(...(j.orderedItems || []).map(i => String(i.id).split('/').pop()))
+        s.next = j.next?.id ?? null
+        if (!s.next) s.tier++
+      }
+      if (!s.queue.length) {
+        s.done = true
+        return []
+      }
+      const ids = s.queue.splice(0, BATCH)
+      const works = await Promise.all(
+        ids.map(id =>
+          rijksResolve(id)
+            .then(w => w && { source: 'rijks', id, title: w.title, artist: w.artist, img: w.img })
+            .catch(() => null),
+        ),
+      )
+      return works.filter(Boolean)
+    },
+
+    async artwork(id, init) {
+      const w = await rijksResolve(id, init)
+      if (!w) return null
+      const { img, ...record } = w
+      return record
     },
   },
 }
