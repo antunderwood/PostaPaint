@@ -176,17 +176,20 @@ button {
 
 /* ---------- artwork detail ---------- */
 
-.artwork-view { display: grid; grid-template-columns: 1.1fr 1fr; }
+/* the artwork dialog runs wider than the default: the picture is the point */
+#artwork { width: min(1080px, calc(100vw - 32px)); }
+
+.artwork-view { display: grid; grid-template-columns: 1.6fr 1fr; }
 
 .artwork-img {
   background: var(--wall);
   display: grid;
   place-items: center;
-  padding: clamp(20px, 4vw, 40px);
+  padding: clamp(16px, 3vw, 32px);
 }
 .artwork-img img {
   max-width: 100%;
-  max-height: min(60vh, 520px);
+  max-height: min(74vh, 720px);
   padding: 8px;
   background: var(--mat);
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45);
@@ -216,7 +219,8 @@ button {
 
 @media (max-width: 640px) {
   .artwork-view { grid-template-columns: 1fr; }
-  .artwork-img img { max-height: 40vh; }
+  .artwork-img { padding: 14px; }
+  .artwork-img img { max-height: 52vh; }
 }
 
 /* one scrollable row: no orphan chip wrapping onto a second line */
@@ -327,6 +331,8 @@ dialog {
   background: var(--paper);
   color: var(--ink);
   width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   box-shadow: 0 30px 80px rgba(27, 27, 22, 0.35);
 }
 dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
