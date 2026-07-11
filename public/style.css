@@ -834,7 +834,7 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 #reply-form textarea::placeholder, #reply-form input::placeholder { color: rgba(242, 239, 228, 0.4); }
 #reply-form textarea:focus-visible, #reply-form input:focus-visible { outline: none; border-bottom-color: var(--red); }
 
-.reply-actions { display: flex; align-items: center; gap: 16px; }
+.reply-actions { display: flex; align-items: center; gap: 0 16px; flex-wrap: wrap; }
 .reply-actions .send { margin-top: 20px; }
 .reply-or {
   margin-top: 20px;
@@ -844,6 +844,12 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 .reply-or a { margin-left: 6px; }
 .reply-or a, .reply-card { color: rgba(242, 239, 228, 0.85); text-decoration-color: rgba(242, 239, 228, 0.35); }
 .reply-or-hint { color: rgba(242, 239, 228, 0.4); }
+p.reply-or-hint { margin: 10px 0 0; font-size: 0.8rem; }
+
+/* the card-back path as a peer button, gold against the note's vermilion */
+a.send { text-decoration: none; }
+.send-card { background: #c69c55; color: #1b1b16; }
+.send-card:hover { background: #b3883f; }
 
 /* ---------- reply mode on the main page ---------- */
 

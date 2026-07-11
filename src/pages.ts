@@ -114,10 +114,10 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
   const cardBackHref = escapeHtml(
     `/?reply=${card.id}&to=${encodeURIComponent(card.sender_name)}`,
   )
-  // The two responses are deliberately unequal: a note is anonymous and
-  // posts here; a card back opens the composer and needs a sign-in. Say so
-  // on the link so the heavier path is not mistaken for a peer of the note.
-  // The sender gets no card-back link: it would address a card to themselves.
+  // Two peer buttons, told apart by colour: vermilion posts the note
+  // here, gold opens the composer for a card back (which needs a
+  // sign-in; the hint under the buttons says so). The sender gets no
+  // card-back button: it would address a card to themselves.
   const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
   const cardBackHint = 'choose your own artwork, you sign in first'
   return `
@@ -133,8 +133,9 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
       <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name"${backTo.isSender ? ` value="${escapeHtml(card.sender_name)}"` : ''}>
       <div class="reply-actions">
         <button class="send" type="submit">Send the note</button>
-        ${backTo.isSender ? '' : `<span class="reply-or">or ${cardBackLink} <span class="reply-or-hint">(${cardBackHint})</span></span>`}
+        ${backTo.isSender ? '' : `<a class="send send-card" href="${cardBackHref}">Send a card back</a>`}
       </div>
+      ${backTo.isSender ? '' : `<p class="reply-or-hint">A card back opens the gallery: ${cardBackHint}.</p>`}
       <p class="form-error" id="reply-error" role="alert"></p>
     </form>`
     }
