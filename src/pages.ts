@@ -132,7 +132,7 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
       <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…" aria-label="Your note"></textarea>
       <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name"${backTo.isSender ? ` value="${escapeHtml(card.sender_name)}"` : ''}>
       <div class="reply-actions">
-        <button class="send" type="submit">Send the note</button>
+        <button class="send" type="submit">Send a reply</button>
         ${backTo.isSender ? '' : `<a class="send send-card" href="${cardBackHref}">Send a card back</a>`}
       </div>
       ${backTo.isSender ? '' : `<p class="reply-or-hint">A card back opens the gallery: ${cardBackHint}.</p>`}
@@ -275,7 +275,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
         const j = res ? await res.json().catch(() => ({})) : {}
         if (!res || !res.ok) {
           btn.disabled = false
-          btn.textContent = 'Send the note'
+          btn.textContent = 'Send a reply'
           err.textContent = j.error || 'The note could not be sent. Try again.'
           return
         }
@@ -298,7 +298,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
         }))
       } catch {
         btn.disabled = false
-        btn.textContent = 'Send the note'
+        btn.textContent = 'Send a reply'
         err.textContent = 'The note could not be sent. Try again.'
       }
     })
