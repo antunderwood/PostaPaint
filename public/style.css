@@ -337,16 +337,26 @@ dialog {
 }
 dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
+/* a paper chip, pinned light like the postcard: legible over the dark
+   wall, a busy painting, or the pale info panel, in both themes */
 .dialog-close {
   position: absolute;
-  top: 8px;
-  right: 12px;
-  font-size: 1.6rem;
+  top: 10px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
   line-height: 1;
-  color: var(--stone);
+  color: #1b1b16;
+  background: var(--mat);
+  border: 1px solid #ddd9cd;
+  border-radius: 50%;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   z-index: 1;
 }
-.dialog-close:hover { color: var(--red); }
+.dialog-close:hover { color: var(--red); border-color: var(--red); }
 
 /* compose = the back of a postcard */
 
