@@ -164,17 +164,18 @@ const cardEmailText = (sender: string, art: Artwork, museum: string, link: strin
 
 // Same teaser-plus-link discipline as the card email: the reply text
 // itself never travels in the email, it waits on the card page.
+// direction-neutral: this goes to whichever correspondent did not write it
 const replyEmailHtml = (replier: string, link: string, origin: string) =>
   emailShell(
     `${escapeHtml(replier)} wrote back`,
-    `<p style="margin:0;font-size:16px;line-height:1.6">${escapeHtml(replier)} read your card
-     and left a note on it for you.</p>`,
-    { label: 'Read the reply', link },
+    `<p style="margin:0;font-size:16px;line-height:1.6">${escapeHtml(replier)} left a note
+     on your card. It is waiting for you there.</p>`,
+    { label: 'Read the note', link },
     origin,
   )
 
 const replyEmailText = (replier: string, link: string) =>
-  `${replier} read your PostaPaint card and wrote a reply on it. Read it here: ${link}`
+  `${replier} left a note on your PostaPaint card. Read it here: ${link}`
 
 interface Artwork {
   title: string
@@ -487,9 +488,11 @@ async function cancelCard(req: Request, env: Env, id: string): Promise<Response>
   return json({ ok: true })
 }
 
-// Written reply from the recipient. Unauthenticated by design: holding
-// the card link is the proof you were sent the card. The reply is stored
-// and shown on the card page; the sender gets a teaser email with a link.
+// Written reply on a card. Unauthenticated by design: holding the card
+// link is the proof you belong to the correspondence. The note is stored
+// and shown on the card page; the other party gets a teaser email with a
+// link. Anonymous writers are the recipient, so the sender is notified;
+// the signed-in sender's notes go the other way, to the recipient.
 async function replyToCard(req: Request, env: Env, id: string, origin: string): Promise<Response> {
   const body = await readJson<{ name?: string; message?: string }>(req)
   const name = (body?.name ?? '').trim()
@@ -498,25 +501,27 @@ async function replyToCard(req: Request, env: Env, id: string, origin: string): 
   if (!message || message.length > 500)
     return json({ error: 'A note is required (500 characters max).' }, 400)
   const card = await env.DB.prepare(
-    `SELECT c.id, c.recipient_email, u.email AS sender_email FROM cards c
+    `SELECT c.id, c.user_id, c.recipient_email, u.email AS sender_email FROM cards c
      JOIN users u ON u.id = c.user_id WHERE c.id = ?1 AND c.email_status != 'scheduled'`,
   )
     .bind(id)
-    .first<{ id: string; recipient_email: string; sender_email: string }>()
+    .first<{ id: string; user_id: string; recipient_email: string; sender_email: string }>()
   if (!card) return json({ error: 'Card not found.' }, 404)
   if ((await count(env.DB, `SELECT count(*) n FROM replies WHERE card_id = ?1`, id)) >= REPLIES_PER_CARD)
     return json({ error: 'This card already carries as many notes as it can hold.' }, 429)
   await env.DB.prepare(`INSERT INTO replies (id, card_id, name, message) VALUES (?1, ?2, ?3, ?4)`)
     .bind(crypto.randomUUID(), id, name, message)
     .run()
-  // Notify the sender if the budget allows; the reply is already on the
-  // card either way, and the sender's history page shows a reply badge.
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  const notify = uid && uid === card.user_id ? card.recipient_email : card.sender_email
+  // Notify the other party if the budget allows; the note is already on
+  // the card either way, and the history page shows a reply badge.
   let emailed = false
   if ((await globalDaily(env.DB)) < GLOBAL_DAILY) {
     const link = `${origin}/c/${id}#replies`
     emailed = !!(await sendEmail(
       env,
-      card.sender_email,
+      notify,
       `${name} wrote back`,
       replyEmailHtml(name, link, origin),
       replyEmailText(name, link),
@@ -543,7 +548,18 @@ async function cardView(req: Request, env: Env, id: string, origin: string): Pro
   )
     .bind(id)
     .all<ReplyRow>()
-  return new Response(cardPage(card, replies, origin), { headers: HTML_PRIVATE })
+  // Both correspondents share this link. Anonymous viewers are treated as
+  // the recipient and write back to the sender; the signed-in sender
+  // writes back the other way, addressed by the name they used at compose.
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  let backTo = { name: card.sender_name, isSender: false }
+  if (uid && uid === card.user_id) {
+    const r = await env.DB.prepare(`SELECT name FROM recipients WHERE user_id = ?1 AND email = ?2`)
+      .bind(uid, card.recipient_email)
+      .first<{ name: string }>()
+    backTo = { name: r?.name ?? 'your recipient', isSender: true }
+  }
+  return new Response(cardPage(card, replies, origin, backTo), { headers: HTML_PRIVATE })
 }
 
 async function history(req: Request, env: Env): Promise<Response> {

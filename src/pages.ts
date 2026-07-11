@@ -11,6 +11,7 @@ export interface ReplyRow {
 
 export interface CardRow {
   id: string
+  user_id: string
   artwork_source: string
   artwork_id: string
   artwork_title: string
@@ -101,13 +102,22 @@ const replyLi = (r: ReplyRow) => `
       <p class="reply-from">— ${escapeHtml(r.name)} · ${friendlyDate(r.created_at)}</p>
     </li>`
 
-function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
+// Who the viewer writes back to. The card link is shared by both sides
+// of the correspondence: the recipient (or anyone anonymous) writes back
+// to the sender; the signed-in sender writes back to their recipient.
+export interface BackTo {
+  name: string
+  isSender: boolean // viewer is the card's sender
+}
+
+function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): string {
   const cardBackHref = escapeHtml(
     `/?reply=${card.id}&to=${encodeURIComponent(card.sender_name)}`,
   )
   // The two responses are deliberately unequal: a note is anonymous and
   // posts here; a card back opens the composer and needs a sign-in. Say so
   // on the link so the heavier path is not mistaken for a peer of the note.
+  // The sender gets no card-back link: it would address a card to themselves.
   const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
   const cardBackHint = 'choose your own artwork, you sign in first'
   return `
@@ -115,15 +125,15 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
     <ul class="reply-list" id="reply-list">${replies.map(replyLi).join('')}</ul>
     ${
       replies.length >= REPLIES_PER_CARD
-        ? `<p class="write-back-label">This card carries all the notes it can hold, but you can still ${cardBackLink} (${cardBackHint}).</p>`
+        ? `<p class="write-back-label">This card carries all the notes it can hold${backTo.isSender ? '.' : `, but you can still ${cardBackLink} (${cardBackHint}).`}</p>`
         : `
-    <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(card.sender_name)}</p>
+    <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(backTo.name)}</p>
     <form id="reply-form" novalidate>
       <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…" aria-label="Your note"></textarea>
       <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name">
       <div class="reply-actions">
         <button class="send" type="submit">Send the note</button>
-        <span class="reply-or">or ${cardBackLink} <span class="reply-or-hint">(${cardBackHint})</span></span>
+        ${backTo.isSender ? '' : `<span class="reply-or">or ${cardBackLink} <span class="reply-or-hint">(${cardBackHint})</span></span>`}
       </div>
       <p class="form-error" id="reply-error" role="alert"></p>
     </form>`
@@ -131,10 +141,10 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[]): string {
   </section>`
 }
 
-export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): string {
+export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, backTo: BackTo): string {
   const title = `${card.sender_name} sent you a card`
-  // the sender's name, made safe to embed inside the page's inline script
-  const senderJs = JSON.stringify(card.sender_name).replace(/</g, '\\u003c')
+  // the write-back target's name, made safe to embed inside the inline script
+  const backToJs = JSON.stringify(backTo.name).replace(/</g, '\\u003c')
   const og = `
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="A personal note is waiting on the back.">
@@ -183,7 +193,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
     <p class="card-text" style="${messageStyle(card)}">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
     <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
   </section>
-  ${writeBackBlock(card, replies)}
+  ${writeBackBlock(card, replies, backTo)}
   <footer class="card-footer">
     <a class="wordmark" href="/">postapaint</a>
     <span>send your own card, free</span>
@@ -267,8 +277,8 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string): st
         form.replaceWith(Object.assign(document.createElement('p'), {
           className: 'write-back-label',
           textContent: j.emailed
-            ? 'Your note is pinned to the card, and ' + ${senderJs} + ' has been told by email.'
-            : 'Your note is pinned to the card. ' + ${senderJs} + ' will see it next time they open it.',
+            ? 'Your note is pinned to the card, and ' + ${backToJs} + ' has been told by email.'
+            : 'Your note is pinned to the card. ' + ${backToJs} + ' will see it next time they open it.',
         }))
       } catch {
         btn.disabled = false
