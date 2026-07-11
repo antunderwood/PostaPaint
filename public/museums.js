@@ -45,10 +45,14 @@ const KINDS = {
    visual item (the licence) -> digital object (the IIIF image URL).
    English content is marked with the Getty AAT language id. */
 const RIJKS_EN = '300388277'
-const rijksName = names => {
+// strict: English only, undefined if the record has no English form (used
+// for the title, so a Dutch-only work is dropped like SMK's). Non-strict
+// falls back to the first form (used for dates, which read the same in
+// either language).
+const rijksName = (names, strict) => {
   const named = (names || []).filter(n => n.type === 'Name')
   const en = named.find(n => (n.language || []).some(l => (l.id || '').includes(RIJKS_EN)))
-  return (en || named[0])?.content
+  return en?.content ?? (strict ? undefined : named[0]?.content)
 }
 const rijksLd = (url, init) =>
   fetch(url, { ...init, headers: { ...(init && init.headers), Accept: 'application/ld+json' } }).then(
@@ -65,17 +69,19 @@ async function rijksResolve(id, init) {
   const digital = visual.digitally_shown_by?.[0]?.id ? await rijksLd(visual.digitally_shown_by[0].id, init) : null
   const imgMax = digital?.access_point?.[0]?.id // .../full/max/0/default.jpg
   if (!imgMax) return null
+  // English title required, as for SMK: a Dutch-only work is dropped
+  const title = rijksName(o.identified_by, true)
+  if (!title) return null
   const parts = o.produced_by ? [o.produced_by, ...(o.produced_by.part || [])] : []
   const creator = parts.flatMap(p => p?.carried_out_by || [])[0]
   const notation =
     (creator?.notation || []).find(n => n['@language'] === 'en') || (creator?.notation || [])[0]
   const descParts = (o.subject_of || []).flatMap(su => su.part || [])
-  const desc =
-    (descParts.find(p => (p.language || []).some(l => (l.id || '').includes(RIJKS_EN))) || descParts[0])
-      ?.content
+  // English description only; a Dutch-only note would clash with the title
+  const desc = descParts.find(p => (p.language || []).some(l => (l.id || '').includes(RIJKS_EN)))?.content
   return {
     publicDomain: true, // enforced above
-    title: rijksName(o.identified_by) || 'Untitled',
+    title,
     artist: notation?.['@value'] || 'Unknown artist',
     img: imgMax.replace('/full/max/', '/full/400,/'),
     imageUrl: imgMax.replace('/full/max/', '/full/843,/'),
@@ -400,10 +406,16 @@ export const MUSEUMS = {
 
     async search(q, kindKey, s) {
       if (s.done) return []
+      // Scoped tiers, not full-text q: q also matches citations, where
+      // "cat." (catalogue) and cross-references to other works ("Cat and
+      // Butterfly") turned up unrelated pieces. Title first, then artist;
+      // the caller's seen-set drops the small overlap.
+      const TIERS = ['title', 'artists']
+      s.tier ??= 0
       const skip = (s.page ?? 0) * BATCH
       s.page = (s.page ?? 0) + 1
       const p = new URLSearchParams([
-        ['q', q],
+        [TIERS[s.tier], q],
         ['has_image', '1'],
         ['cc0_only', '1'],
         ['limit', String(BATCH)],
@@ -414,7 +426,14 @@ export const MUSEUMS = {
       ])
       const j = await (await fetch(`https://openaccess-api.clevelandart.org/api/artworks/?${p}`)).json()
       const data = j.data || []
-      if (data.length < BATCH || skip + data.length >= (j.info?.total ?? 0)) s.done = true
+      if (data.length < BATCH || skip + data.length >= (j.info?.total ?? 0)) {
+        if (s.tier < TIERS.length - 1) {
+          s.tier++
+          s.page = 0
+        } else {
+          s.done = true
+        }
+      }
       return data
         .filter(d => d.images?.web?.url && d.accession_number)
         .map(d => ({
@@ -465,25 +484,54 @@ export const MUSEUMS = {
 
     async search(q, kindKey, s) {
       if (s.done) return []
-      s.page = (s.page ?? 0) + 1
-      const p = new URLSearchParams([
-        ['query', q],
-        ['locations.license', 'pdm'],
-        ['pageSize', String(BATCH)],
-        ['page', String(s.page)],
-        ['include', 'source.contributors'],
-        ...(kindKey ? [['source.genres.label', KINDS[kindKey].wellcome]] : []),
-      ])
-      const j = await (await fetch(`https://api.wellcomecollection.org/catalogue/v2/images?${p}`)).json()
-      const results = j.results || []
-      if (s.page >= (j.totalPages ?? 1)) s.done = true
-      return results.map(r => ({
-        source: 'wellcome',
-        id: `${r.id}_${r.source.id}`,
-        title: r.source.title || 'Untitled',
-        artist: r.source.contributors?.[0]?.agent?.label || 'Unknown artist',
-        img: r.thumbnail.url.replace('/info.json', '/full/!400,400/0/default.jpg'),
-      }))
+      // query is full-text and matches notes too, where "cat." (catalogue)
+      // in a citation surfaced unrelated works. Keep only results whose
+      // TITLE or a SUBJECT/GENRE label carries the term (subjects alone
+      // are too narrow: "portrait" and "moonlight" live in titles, not the
+      // subject taxonomy). A buffer holds survivors so scroll batches still
+      // fill when a term filters heavily; the wider pageSize means one
+      // request feeds several batches rather than one fetch per work.
+      s.page ??= 0
+      s.buf ??= []
+      const terms = q
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(w => w.length > 2)
+        .map(w => w.replace(/s$/, '')) // loose singular/plural
+      const onTopic = r => {
+        if (!terms.length) return true
+        const src = r.source
+        const hay = [src.title, ...(src.subjects || []), ...(src.genres || [])]
+          .map(x => (typeof x === 'string' ? x : x.label) || '')
+          .join(' ')
+          .toLowerCase()
+        return terms.some(t => hay.includes(t))
+      }
+      while (s.buf.length < BATCH && !s.apiDone) {
+        s.page++
+        const p = new URLSearchParams([
+          ['query', q],
+          ['locations.license', 'pdm'],
+          ['pageSize', String(BATCH * 4)],
+          ['page', String(s.page)],
+          ['include', 'source.contributors,source.subjects,source.genres'],
+          ...(kindKey ? [['source.genres.label', KINDS[kindKey].wellcome]] : []),
+        ])
+        const j = await (await fetch(`https://api.wellcomecollection.org/catalogue/v2/images?${p}`)).json()
+        if (s.page >= (j.totalPages ?? 1)) s.apiDone = true
+        s.buf.push(
+          ...(j.results || []).filter(onTopic).map(r => ({
+            source: 'wellcome',
+            id: `${r.id}_${r.source.id}`,
+            title: r.source.title || 'Untitled',
+            artist: r.source.contributors?.[0]?.agent?.label || 'Unknown artist',
+            img: r.thumbnail.url.replace('/info.json', '/full/!400,400/0/default.jpg'),
+          })),
+        )
+      }
+      const out = s.buf.splice(0, BATCH)
+      if (!out.length && s.apiDone) s.done = true
+      return out
     },
 
     async artwork(id, init) {
