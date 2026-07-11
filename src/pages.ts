@@ -130,7 +130,7 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
     <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(backTo.name)}</p>
     <form id="reply-form" novalidate>
       <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…" aria-label="Your note"></textarea>
-      <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name">
+      <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name"${backTo.isSender ? ` value="${escapeHtml(card.sender_name)}"` : ''}>
       <div class="reply-actions">
         <button class="send" type="submit">Send the note</button>
         ${backTo.isSender ? '' : `<span class="reply-or">or ${cardBackLink} <span class="reply-or-hint">(${cardBackHint})</span></span>`}
@@ -160,14 +160,24 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   <button class="postcard-back" id="open-card">
     <span class="cover-left">
       <span class="cover-eyebrow">postapaint</span>
-      <span class="cover-title">You've been sent<br>a masterpiece</span>
-      <span class="cover-tease">A picture, and a note written just for you.</span>
+      ${
+        backTo.isSender
+          ? `<span class="cover-title">The card<br>you sent</span>
+      <span class="cover-tease">Turn it over to read the correspondence.</span>`
+          : `<span class="cover-title">You've been sent<br>a masterpiece</span>
+      <span class="cover-tease">A picture, and a note written just for you.</span>`
+      }
     </span>
     <span class="cover-right">
       <img class="postage" src="/stamp.png" alt="">
       <span class="cover-address">
-        <span>to <strong>you</strong></span>
-        <span>from ${escapeHtml(card.sender_name)}</span>
+      ${
+        backTo.isSender
+          ? `<span>to <strong>${escapeHtml(backTo.name)}</strong></span>
+        <span>from you, ${escapeHtml(card.sender_name)}</span>`
+          : `<span>to <strong>you</strong></span>
+        <span>from ${escapeHtml(card.sender_name)}</span>`
+      }
       </span>
       <span class="cover-turn">Turn over</span>
     </span>
@@ -243,7 +253,10 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   if (form) {
     const name = document.getElementById('reply-name')
     const note = document.getElementById('reply-message')
-    name.value = ls.get('replyName') || ''
+    // the sender's name arrives server-rendered (it is on the card);
+    // only the recipient side falls back to this browser's remembered name
+    const serverNamed = !!name.value
+    if (!serverNamed) name.value = ls.get('replyName') || ''
     form.addEventListener('submit', async e => {
       e.preventDefault()
       if (!form.reportValidity()) return
@@ -265,7 +278,9 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
           err.textContent = j.error || 'The note could not be sent. Try again.'
           return
         }
-        ls.set('replyName', name.value)
+        // never store the sender's server-known name: on a shared browser
+        // it would resurface as the other correspondent's default
+        if (!serverNamed) ls.set('replyName', name.value)
         const li = document.createElement('li')
         li.className = 'reply'
         const text = Object.assign(document.createElement('p'), { className: 'reply-text', textContent: note.value })

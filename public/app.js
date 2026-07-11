@@ -358,7 +358,9 @@ function pick(w) {
   // the printed credit line names the source museum, like a real postcard
   $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist} · ${MUSEUMS[w.source].label}`
   $('compose-error').textContent = ''
-  $('sender').value ||= store.get('senderName') || ''
+  // remembered per signed-in account, not per browser: two accounts (or
+  // two people) sharing a device must never inherit each other's name
+  $('sender').value ||= store.get(`senderName:${me.email}`) || ''
   if (replyCtx) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
@@ -496,7 +498,7 @@ async function sendCard() {
       err.textContent = j.error || 'Something went wrong.'
       return
     }
-    store.set('senderName', $('sender').value)
+    store.set(`senderName:${me.email}`, $('sender').value)
     if (!replyCtx) {
       // the server upserted this recipient regardless of email outcome;
       // mirror that locally so it shows as a chip without a re-fetch
