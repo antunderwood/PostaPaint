@@ -281,9 +281,11 @@ export const MUSEUMS = {
         '[has_image:true]',
         ...(kindKey ? [`[object_names:${KINDS[kindKey].smk}]`] : []),
       ].join(',')
-      // no lang param: it silently empties results
+      // lang=en scopes matching to English content (no more Danish
+      // stemming surprises) and returns English titles where they exist
       const p = new URLSearchParams([
         ['keys', q],
+        ['lang', 'en'],
         ['filters', filters],
         ['offset', String(offset)],
         ['rows', String(BATCH)],
@@ -292,24 +294,28 @@ export const MUSEUMS = {
       const items = j.items || []
       if (items.length < BATCH || offset + items.length >= (j.found || 0)) s.done = true
       return items
-        .filter(i => i.image_thumbnail)
+        // works without an English title are dropped entirely: with
+        // lang=en the API returns one when the catalogue has it
+        .filter(i => i.image_thumbnail && i.titles?.[0]?.language === 'engelsk')
         .map(i => ({
           source: 'smk',
           id: i.object_number,
-          title: (i.titles && i.titles[0] && i.titles[0].title) || 'Untitled',
+          title: i.titles[0].title,
           artist: (i.artist && i.artist[0]) || 'Unknown artist',
           img: i.image_thumbnail,
         }))
     },
 
     async artwork(id, init) {
-      const res = await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}`, init)
+      const res = await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}&lang=en`, init)
       if (!res.ok) return null
       const i = (await res.json()).items?.[0]
-      if (!i?.image_thumbnail) return null
+      // same English-title rule as search, so a Danish-only work cannot
+      // arrive on a card through the API either
+      if (!i?.image_thumbnail || i.titles?.[0]?.language !== 'engelsk') return null
       return {
         publicDomain: !!i.public_domain,
-        title: i.titles?.[0]?.title || 'Untitled',
+        title: i.titles[0].title,
         artist: i.artist?.[0] || 'Unknown artist',
         imageUrl: i.image_thumbnail,
         date: i.production_date?.[0]?.period,
