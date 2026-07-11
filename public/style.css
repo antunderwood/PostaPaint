@@ -435,19 +435,23 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .deliver-label input { accent-color: var(--red); }
 #deliver-at { color-scheme: light; }
 
+/* compose runs wider once the preview is showing: the artwork, exactly
+   as the recipient will see it, deserves more than a thumbnail */
+#compose:has(.compose-preview:not([hidden])) { width: min(980px, calc(100vw - 32px)); }
+
 /* preview: the recipient's gallery wall in miniature */
-.compose-preview { display: grid; grid-template-columns: 1.4fr 1fr; }
+.compose-preview { display: grid; grid-template-columns: 1.6fr 1fr; }
 /* explicit display beats the hidden attribute's UA style: restore it */
 .compose-preview[hidden] { display: none; }
 .preview-wall {
   background: var(--wall);
-  padding: clamp(20px, 4vw, 40px);
+  padding: clamp(20px, 3vw, 36px);
   text-align: center;
   color: var(--wall-text);
 }
 .preview-wall img {
   max-width: 100%;
-  max-height: 280px;
+  max-height: min(62vh, 560px);
   padding: 10px;
   background: var(--mat);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
@@ -480,6 +484,7 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 @media (max-width: 640px) {
   .compose-preview { grid-template-columns: 1fr; }
+  .preview-wall img { max-height: 46vh; }
 }
 
 .compose-done, .login-panel { padding: clamp(24px, 5vw, 44px); }
