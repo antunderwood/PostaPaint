@@ -37,7 +37,24 @@ export interface CardRow {
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-const layout = (title: string, body: string, head = '') => `<!doctype html>
+// The page furniture always needs the display serif and Archivo. The four
+// card fonts are a picker on the front page, but a card page renders exactly
+// one of them, so it asks for that one only: three fewer families over the
+// wire on the page that matters most for load time.
+const FONT_FAMILIES: Record<string, string> = {
+  serif: 'Libre+Caslon+Text:ital@0;1',
+  garamond: 'EB+Garamond',
+  script: 'Caveat:wght@600',
+  sans: '', // Archivo, already loaded for the page furniture
+}
+const fontHref = (extra: string[]) =>
+  `https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Archivo:wdth,wght@62..125,100..900${[
+    ...new Set(extra.filter(Boolean)),
+  ]
+    .map(f => `&family=${f}`)
+    .join('')}&display=swap`
+
+const layout = (title: string, body: string, head = '', fonts: string[] = []) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -51,7 +68,7 @@ const layout = (title: string, body: string, head = '') => `<!doctype html>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Libre+Caslon+Text:ital@0;1&family=Archivo:wdth,wght@62..125,100..900&family=EB+Garamond&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link href="${fontHref(fonts)}" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 ${head}
 </head>
@@ -71,8 +88,9 @@ const FONT_STYLES: Record<string, { family: string; italic: boolean }> = {
   sans: { family: "'Archivo', Helvetica, sans-serif", italic: false },
 }
 const COLOR_HEX: Record<string, string> = { ivory: '#ebe8dd', gold: '#e0bd80', rose: '#e37a63', blue: '#93b3d9' }
+const fontKey = (card: CardRow) => (FONT_STYLES[card.message_font ?? ''] ? card.message_font! : 'serif')
 const messageStyle = (card: CardRow) => {
-  const font = FONT_STYLES[card.message_font ?? ''] ?? FONT_STYLES.serif
+  const font = FONT_STYLES[fontKey(card)]
   const color = COLOR_HEX[card.message_color ?? ''] ?? COLOR_HEX.ivory
   return `font-family:${font.family};font-style:${font.italic ? 'italic' : 'normal'};color:${color}`
 }
@@ -99,7 +117,7 @@ function aboutBlock(card: CardRow): string {
 const replyLi = (r: ReplyRow) => `
     <li class="reply">
       <p class="reply-text">${escapeHtml(r.message).replace(/\n/g, '<br>')}</p>
-      <p class="reply-from">— ${escapeHtml(r.name)} · ${friendlyDate(r.created_at)}</p>
+      <p class="reply-from">${escapeHtml(r.name)} · ${friendlyDate(r.created_at)}</p>
     </li>`
 
 // Who the viewer writes back to. The card link is shared by both sides
@@ -119,23 +137,25 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
   // sign-in; the hint under the buttons says so). The sender gets no
   // card-back button: it would address a card to themselves.
   const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
-  const cardBackHint = 'choose your own artwork, you sign in first'
+  const cardBackHint = 'you choose your own artwork, and sign in first'
   return `
   <section class="card-replies" id="replies">
     <ul class="reply-list" id="reply-list">${replies.map(replyLi).join('')}</ul>
     ${
       replies.length >= REPLIES_PER_CARD
-        ? `<p class="write-back-label">This card carries all the notes it can hold${backTo.isSender ? '.' : `, but you can still ${cardBackLink} (${cardBackHint}).`}</p>`
+        ? `<p class="write-back-label">This card is full: ${REPLIES_PER_CARD} notes is all it holds${backTo.isSender ? '.' : `. You can still ${cardBackLink}, where ${cardBackHint}.`}</p>`
         : `
     <p class="write-back-label" id="write-back-label">Write back to ${escapeHtml(backTo.name)}</p>
     <form id="reply-form" novalidate>
-      <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…" aria-label="Your note"></textarea>
-      <input id="reply-name" required maxlength="100" placeholder="Your name" autocomplete="name" aria-label="Your name"${backTo.isSender ? ` value="${escapeHtml(card.sender_name)}"` : ''}>
+      <label class="field-label" for="reply-message">Your note</label>
+      <textarea id="reply-message" required maxlength="500" rows="3" placeholder="A short note…"></textarea>
+      <label class="field-label" for="reply-name">Your name</label>
+      <input id="reply-name" required maxlength="100" autocomplete="name"${backTo.isSender ? ` value="${escapeHtml(card.sender_name)}"` : ''}>
       <div class="reply-actions">
         <button class="send" type="submit">Send a reply</button>
         ${backTo.isSender ? '' : `<a class="send send-card" href="${cardBackHref}">Send a card back</a>`}
       </div>
-      ${backTo.isSender ? '' : `<p class="reply-or-hint">A card back opens the gallery: ${cardBackHint}.</p>`}
+      ${backTo.isSender ? '' : `<p class="reply-or-hint">Sending a card back means picking your own artwork, and signing in first.</p>`}
       <p class="form-error" id="reply-error" role="alert"></p>
     </form>`
     }
@@ -192,7 +212,9 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
 <main class="card-view sealed">
   <figure class="card-art">
     <button class="art-zoom" aria-label="View the artwork larger">
-      <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}">
+      <!-- the one image that matters, and the cover buys it a head start:
+           fetch it while the reader is still on the address side -->
+      <img src="${escapeHtml(card.image_url)}" alt="${escapeHtml(card.artwork_title)}" fetchpriority="high">
     </button>
     <figcaption>
       <cite>${escapeHtml(card.artwork_title)}</cite>
@@ -202,7 +224,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   </figure>
   <section class="card-message">
     <p class="card-text" style="${messageStyle(card)}">${escapeHtml(card.message).replace(/\n/g, '<br>')}</p>
-    <p class="card-from">— ${escapeHtml(card.sender_name)}</p>
+    <p class="card-from">${escapeHtml(card.sender_name)}</p>
   </section>
   ${writeBackBlock(card, replies, backTo)}
   <footer class="card-footer">
@@ -211,7 +233,10 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   </footer>
 </main>
 <dialog id="lightbox" class="lightbox" aria-label="${escapeHtml(card.artwork_title)}, enlarged">
-  <img src="${escapeHtml(bigImage)}" alt="${escapeHtml(card.artwork_title)}">
+  <!-- data-src, not src: an img inside a closed dialog is still fetched, so
+       a plain src made every visitor download the double-resolution file
+       whether or not they ever zoomed -->
+  <img data-src="${escapeHtml(bigImage)}" alt="${escapeHtml(card.artwork_title)}">
 </dialog>
 <script>
 (() => {
@@ -222,6 +247,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
     set(k, v) { try { localStorage.setItem(k, v) } catch {} },
   }
   const box = document.getElementById('lightbox')
+  const big = box.querySelector('img')
   // body.zoomed hands the view-transition-name from the framed image to
   // the lightbox image, so the browser morphs one into the other
   const swap = open => {
@@ -230,7 +256,20 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   }
   const go = open =>
     document.startViewTransition ? document.startViewTransition(() => swap(open)) : swap(open)
-  document.querySelector('.art-zoom').addEventListener('click', () => go(true))
+  // the double-resolution file is fetched on intent, not on page load, and
+  // the morph waits for it to decode: transitioning into a blank img would
+  // look broken. Hovering the frame warms it, so the wait is usually zero.
+  const zoom = document.querySelector('.art-zoom')
+  const warm = () => { if (!big.src) big.src = big.dataset.src }
+  zoom.addEventListener('pointerenter', warm)
+  zoom.addEventListener('focus', warm)
+  zoom.addEventListener('click', async () => {
+    warm()
+    await big.decode().catch(() => {})
+    // the await makes this handler re-entrant: showModal throws on an
+    // already-open dialog, so a double-click must not open it twice
+    if (!box.open) go(true)
+  })
   box.addEventListener('click', () => go(false))
   box.addEventListener('cancel', e => { e.preventDefault(); go(false) })
   box.addEventListener('close', () => document.body.classList.remove('zoomed'))
@@ -286,14 +325,14 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
         li.className = 'reply'
         const text = Object.assign(document.createElement('p'), { className: 'reply-text', textContent: note.value })
         text.style.whiteSpace = 'pre-line'
-        const from = Object.assign(document.createElement('p'), { className: 'reply-from', textContent: '— ' + name.value })
+        const from = Object.assign(document.createElement('p'), { className: 'reply-from', textContent: name.value })
         li.append(text, from)
         document.getElementById('reply-list').append(li)
         document.getElementById('write-back-label').remove()
         form.replaceWith(Object.assign(document.createElement('p'), {
           className: 'write-back-label',
           textContent: j.emailed
-            ? 'Your note is pinned to the card, and ' + ${backToJs} + ' has been told by email.'
+            ? 'Your note is pinned to the card, and we have emailed ' + ${backToJs} + '.'
             : 'Your note is pinned to the card. ' + ${backToJs} + ' will see it next time they open it.',
         }))
       } catch {
@@ -306,6 +345,9 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
 })()
 </script>`,
     og,
+    // Libre Caslon Text always (caption, tease, replies) plus whichever one
+    // of the four card fonts this card was actually written in
+    ['Libre+Caslon+Text:ital@0;1', FONT_FAMILIES[fontKey(card)]],
   )
 }
 
@@ -334,7 +376,7 @@ export function historyPage(cards: CardRow[], email: string): string {
       ].join('')
       return `
   <li class="history-item">
-    <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="" loading="lazy"></a>
+    <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="${escapeHtml(c.artwork_title)}" loading="lazy"></a>
     <div class="history-meta">
       <strong>${escapeHtml(c.recipient_email)}</strong>
       <span>${escapeHtml(c.artwork_title)}</span>
@@ -352,7 +394,7 @@ export function historyPage(cards: CardRow[], email: string): string {
     })
     .join('')
   return layout(
-    'Your cards — PostaPaint',
+    'Your cards, PostaPaint',
     `
 <header class="site-header">
   <a class="wordmark" href="/"><img class="logo" src="/icon-192.png" alt="">postapaint</a>
@@ -389,7 +431,7 @@ document.querySelectorAll('.row-action').forEach(b => b.addEventListener('click'
 
 export const messagePage = (title: string, text: string) =>
   layout(
-    `${title} — PostaPaint`,
+    `${title}, PostaPaint`,
     `
 <main class="notice">
   <h1>${escapeHtml(title)}</h1>

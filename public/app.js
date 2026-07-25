@@ -63,8 +63,8 @@ init()
 
 // Fetch all four card fonts as soon as the page loads, well before compose
 // is likely to open. Without this, the textarea can briefly render with a
-// fallback font that swaps to the real one after paint (display=swap) —
-// on iOS Safari that swap leaves the text caret positioned from the old
+// fallback font that swaps to the real one after paint (display=swap).
+// On iOS Safari that swap leaves the text caret positioned from the old
 // font's metrics, visibly off the line, until the field is blurred.
 for (const key in FONT_STYLES) {
   const f = FONT_STYLES[key]
@@ -77,7 +77,7 @@ async function init() {
     if (me.email) recipients = (await (await fetch('/api/recipients')).json()).recipients || []
   } catch {
     // the app still browses without a session; sending will prompt sign-in
-    $('status').textContent = 'Could not reach the server. Browsing works; refresh to sign in.'
+    $('status').textContent = 'Could not reach the server. You can still browse. Reload the page to sign in.'
   }
   renderNav()
   renderChips()
@@ -239,14 +239,17 @@ async function loadMore(first) {
   placeholders.forEach(p => $('grid').append(p))
   try {
     const kindKey = $('kind').value === 'all' ? null : $('kind').value
+    // null marks a museum that failed, so an unreachable network is not
+    // reported back as "nothing found for your search"
     const lists = await Promise.all(
       Object.entries(state.m).map(([src, s]) =>
-        MUSEUMS[src].search(state.q, kindKey, s).catch(() => []),
+        MUSEUMS[src].search(state.q, kindKey, s).catch(() => null),
       ),
     )
     if (seq !== searchSeq) return
     placeholders.forEach(p => p.remove())
-    const works = interleave(lists).filter(w => {
+    const allFailed = lists.every(l => l === null)
+    const works = interleave(lists.map(l => l || [])).filter(w => {
       const k = `${w.source}:${w.id}`
       if (state.seen.has(k) || state.seen.has(w.img)) return false
       state.seen.add(k)
@@ -256,7 +259,11 @@ async function loadMore(first) {
     if (first) $('grid').replaceChildren()
     works.forEach(w => $('grid').append(workCard(w)))
     state.shown += works.length
-    $('status').textContent = state.shown ? '' : `Nothing found for “${state.q}”. Try another search.`
+    $('status').textContent = state.shown
+      ? ''
+      : allFailed
+        ? 'Could not reach the collections. Check your connection and search again.'
+        : `Nothing found for “${state.q}”. Try another search.`
   } finally {
     if (seq === searchSeq) state.loading = false
   }
@@ -356,7 +363,8 @@ function pick(w) {
   // like a printed postcard back: the picture is on the front, the back
   // carries postage and a printed credit line for what's on the front
   // the printed credit line names the source museum, like a real postcard
-  $('compose-caption').textContent = `On the front: ${w.title} · ${w.artist} · ${MUSEUMS[w.source].label}`
+  const front = [w.title, w.artist, MUSEUMS[w.source].label].filter(Boolean).join(', ')
+  $('compose-caption').textContent = `On the front: ${front}`
   $('compose-error').textContent = ''
   // remembered per signed-in account, not per browser: two accounts (or
   // two people) sharing a device must never inherit each other's name
@@ -364,10 +372,10 @@ function pick(w) {
   if (replyCtx) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
-    $('recipient-name').hidden = $('recipient').hidden = true
+    $('recipient-name').hidden = $('recipient').hidden = $('email-label').hidden = true
     $('recipient-name').disabled = $('recipient').disabled = true
     $('reply-to-line').hidden = false
-    $('reply-to-line').textContent = `${replyCtx.to} — a card back, for the one they sent you`
+    $('reply-to-line').textContent = `${replyCtx.to}, in answer to the card they sent you`
     $('message').value ||= `Dear ${replyCtx.to},\n\n`
   }
   renderRecipientChips()
@@ -381,8 +389,14 @@ function pick(w) {
 // the textarea sits on light paper, so only the font changes there; the
 // actual colour only makes sense against the card's dark wall (preview + card)
 function refreshStylePicker() {
-  document.querySelectorAll('.style-font').forEach(b => b.classList.toggle('selected', b.dataset.font === messageFont))
-  document.querySelectorAll('.style-color').forEach(b => b.classList.toggle('selected', b.dataset.color === messageColor))
+  // aria-pressed alongside the class: a red ring is not a state a screen
+  // reader can read, and there is no other cue for which style is chosen
+  const mark = (b, on) => {
+    b.classList.toggle('selected', on)
+    b.setAttribute('aria-pressed', String(on))
+  }
+  document.querySelectorAll('.style-font').forEach(b => mark(b, b.dataset.font === messageFont))
+  document.querySelectorAll('.style-color').forEach(b => mark(b, b.dataset.color === messageColor))
   const f = FONT_STYLES[messageFont]
   const msg = $('message')
   msg.style.fontFamily = f.family
@@ -431,7 +445,7 @@ function showPreview(e) {
   $('preview-text').style.fontFamily = chosenFont.family
   $('preview-text').style.fontStyle = chosenFont.italic ? 'italic' : 'normal'
   $('preview-text').style.color = COLOR_HEX[messageColor]
-  $('preview-from').textContent = `— ${$('sender').value}`
+  $('preview-from').textContent = $('sender').value
   const to = replyCtx ? replyCtx.to : `${$('recipient-name').value} <${$('recipient').value}>`
   $('preview-note').textContent = $('deliver-later').checked
     ? `To ${to}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -447,7 +461,9 @@ function showPreview(e) {
 function fillPreviewAbout() {
   const about = $('include-about').checked ? selected.about : null
   const meta = about ? [about.date, about.medium].filter(Boolean).join(' · ') : ''
-  const tags = (about?.tags || []).slice(0, 8).join(' · ')
+  // four subjects, comma-separated: eight middle-dotted ones read as a
+  // decorative strip rather than a list of what the picture is about
+  const tags = (about?.tags || []).slice(0, 4).join(', ')
   $('preview-about-meta').textContent = meta
   $('preview-about-meta').hidden = !meta
   $('preview-about-desc').textContent = about?.desc || ''

@@ -14,6 +14,9 @@
   --wall: #161513;
   --wall-text: #ebe8dd;
   --red: light-dark(#c2321e, #d64831);
+  /* the accent as ink can lighten in dark mode; the accent as a button
+     fill cannot: --mat label text on #d64831 is 4.16:1, under AA */
+  --red-fill: #c2321e;
   --serif: 'Libre Caslon Display', Georgia, serif;
   --serif-text: 'Libre Caslon Text', Georgia, serif;
   --sans: 'Archivo', system-ui, sans-serif;
@@ -42,7 +45,9 @@ body {
 }
 
 img { max-width: 100%; }
-a { color: inherit; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
+/* the underline has to be visible, not hinted: --hairline against paper is
+   1.15:1, which leaves links indistinguishable from body text until hover */
+a { color: inherit; text-decoration-color: var(--stone); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--red); }
 
 :focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
@@ -72,12 +77,17 @@ button {
 /* the app icon, at text scale; rounded to echo its launcher shape */
 .wordmark .logo { width: 36px; height: 36px; border-radius: 8px; }
 
-.eyebrow, .field-label, .work-source, .badge, .chip {
+/* Signage: gallery labels and controls. Deliberately loud, and therefore
+   rationed. A field label, a museum credit and a signature are not signage:
+   they get the quiet register below, so hierarchy survives. */
+.eyebrow, .badge, .chip {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-weight: 500;
 }
+
+.field-label, .work-source { font-size: 0.78rem; font-weight: 500; letter-spacing: 0; }
 
 /* ---------- header / footer ---------- */
 
@@ -96,7 +106,7 @@ button {
    needs to wrap rather than push the whole page wider than the viewport */
 .site-header nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; font-size: 0.9rem; }
 .site-header nav a, .site-header nav button { white-space: nowrap; }
-.site-header nav button { text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
+.site-header nav button { text-decoration: underline; text-decoration-color: var(--stone); text-underline-offset: 3px; }
 .site-header nav button:hover { text-decoration-color: var(--red); }
 .site-header nav .theme-toggle { text-decoration: none; font-size: 1.05rem; line-height: 1; }
 .site-header nav .theme-toggle:hover { color: var(--red); }
@@ -247,7 +257,7 @@ button {
   /* the shared dark hairline is too faint for a control's outline */
   border: 1px solid light-dark(#e5e2da, #4a463c);
   border-radius: 999px;
-  padding: 6px 14px;
+  padding: 8px 14px;
   color: var(--stone);
   white-space: nowrap;
   flex-shrink: 0;
@@ -339,10 +349,15 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 /* a paper chip, pinned light like the postcard: legible over the dark
    wall, a busy painting, or the pale info panel, in both themes */
+/* Sticky, not absolute: the dialog is its own scroll container, so an
+   absolutely positioned chip scrolls away with the content and strands
+   touch users (who have no Escape key) inside a tall stacked dialog.
+   The negative bottom margin gives back the 36px of flow it occupies,
+   so following content still starts at the dialog's top edge. */
 .dialog-close {
-  position: absolute;
+  position: sticky;
   top: 10px;
-  right: 10px;
+  margin: 0 10px -36px auto;
   width: 36px;
   height: 36px;
   display: grid;
@@ -392,7 +407,7 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 .send {
   margin-top: 26px;
-  background: var(--red);
+  background: var(--red-fill);
   color: var(--mat);
   padding: 12px 22px;
   text-transform: uppercase;
@@ -408,7 +423,8 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .form-error { color: var(--red); font-size: 0.85rem; min-height: 1.2em; margin: 10px 0 0; }
 
 .char-count { float: right; letter-spacing: 0; color: #6e6a60; }
-.field-hint { margin: 6px 0 0; font-size: 0.75rem; color: #8a867c; }
+/* #8a867c on the postcard's paper is 3.48:1; the pinned stone is 5.16:1 */
+.field-hint { margin: 6px 0 0; font-size: 0.75rem; color: #6e6a60; }
 
 .style-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .style-row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -423,6 +439,7 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 }
 .style-font.selected { border-color: var(--red); border-width: 2px; }
 .style-color {
+  position: relative;
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -430,6 +447,11 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
   padding: 0;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
 }
+/* a 26px swatch is a 26px target: extend the hit area to 44px without
+   growing the dot. The row's gap matches the overhang, so neighbouring
+   targets meet rather than overlap. */
+.style-color::after { content: ''; position: absolute; inset: -9px; }
+#color-picker { gap: 18px; }
 .style-color.selected { border-color: var(--red); }
 .deliver-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .deliver-label input { accent-color: var(--red); }
@@ -464,14 +486,17 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
   margin: 18px 0 0;
   overflow-wrap: break-word;
 }
-.preview-from { text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.7rem; margin: 12px 0 0; color: rgba(242, 239, 228, 0.8); }
+/* a signature, not signage: sentence case, the way a card is signed */
+.preview-from { letter-spacing: 0.02em; font-size: 0.85rem; margin: 12px 0 0; color: rgba(242, 239, 228, 0.8); }
 .preview-actions { padding: clamp(20px, 4vw, 36px); display: flex; flex-direction: column; align-items: flex-start; gap: 14px; background: var(--paper); }
 .preview-note { margin: 0; color: var(--stone); font-size: 0.9rem; }
 .preview-actions .send { margin-top: 0; }
 
+/* a small secondary control, so it wears the same pill as .chip and #kind */
 .row-action {
-  border: 1px solid var(--hairline);
-  padding: 5px 12px;
+  border: 1px solid light-dark(#e5e2da, #4a463c);
+  border-radius: 999px;
+  padding: 8px 14px;
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -634,9 +659,8 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 
 .card-from {
   margin: 18px 0 0;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  font-size: 0.95rem;
   color: rgba(242, 239, 228, 0.8);
 }
 
@@ -651,7 +675,7 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   animation: fadeup 0.9s ease-out 2.4s both;
 }
 .card-footer .wordmark { color: var(--wall-text); }
-.card-footer a { text-decoration-color: rgba(242, 239, 228, 0.35); }
+.card-footer a { text-decoration-color: rgba(242, 239, 228, 0.6); }
 
 @keyframes lights {
   from { opacity: 0; filter: brightness(0.2); }
@@ -806,20 +830,22 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 }
 .reply-from {
   margin: 10px 0 0;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  font-size: 0.8rem;
   color: #6e6a60;
 }
 
+/* the card wall stays dark in both themes, so labels on it cannot follow
+   --stone: in the light theme that resolves to #6e6a60, 3.39:1 on the wall */
+.card-replies .field-label { color: rgba(242, 239, 228, 0.75); margin: 14px 0 4px; }
+
+/* carries whole sentences after a note is posted, so it is prose, not a label */
 .write-back-label {
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.72rem;
-  color: rgba(242, 239, 228, 0.55);
+  font-size: 0.9rem;
+  color: rgba(242, 239, 228, 0.75);
   margin: 6px 0 4px;
 }
-.write-back-label a { color: rgba(242, 239, 228, 0.8); }
+.write-back-label a { color: var(--wall-text); }
 
 #reply-form { display: flex; flex-direction: column; }
 #reply-form textarea, #reply-form input {
@@ -831,7 +857,8 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   padding: 8px 0;
 }
 #reply-form textarea { font-family: var(--serif-text); font-style: italic; line-height: 1.6; resize: vertical; }
-#reply-form textarea::placeholder, #reply-form input::placeholder { color: rgba(242, 239, 228, 0.4); }
+/* 0.4 alpha on the wall is 3.48:1; 0.55 clears AA at 5.5:1 */
+#reply-form textarea::placeholder, #reply-form input::placeholder { color: rgba(242, 239, 228, 0.55); }
 #reply-form textarea:focus-visible, #reply-form input:focus-visible { outline: none; border-bottom-color: var(--red); }
 
 .reply-actions { display: flex; align-items: center; gap: 0 16px; flex-wrap: wrap; }
@@ -842,14 +869,15 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   color: rgba(242, 239, 228, 0.6);
 }
 .reply-or a { margin-left: 6px; }
-.reply-or a, .reply-card { color: rgba(242, 239, 228, 0.85); text-decoration-color: rgba(242, 239, 228, 0.35); }
-.reply-or-hint { color: rgba(242, 239, 228, 0.4); }
+.reply-or a, .reply-card { color: rgba(242, 239, 228, 0.85); text-decoration-color: rgba(242, 239, 228, 0.65); }
+.reply-or-hint { color: rgba(242, 239, 228, 0.55); }
 p.reply-or-hint { margin: 10px 0 0; font-size: 0.8rem; }
 
-/* the card-back path as a peer button, gold against the note's vermilion */
+/* the card-back path as the secondary of the pair: same accent, outlined
+   rather than filled. A second hue read as a second button system. */
 a.send { text-decoration: none; }
-.send-card { background: #c69c55; color: #1b1b16; }
-.send-card:hover { background: #b3883f; }
+.send-card { background: none; color: var(--wall-text); box-shadow: inset 0 0 0 1px var(--red); }
+.send-card:hover { background: rgba(214, 72, 49, 0.16); }
 
 /* ---------- reply mode on the main page ---------- */
 
