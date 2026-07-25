@@ -428,6 +428,9 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 
 .style-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .style-row { display: flex; gap: 8px; flex-wrap: wrap; }
+/* the four fonts as a 2x2 block: they never fit one row in the postcard's
+   left column, and wrapping 3 + 1 read as an accident rather than a set */
+#font-picker { display: grid; grid-template-columns: 1fr 1fr; }
 .style-font {
   border: 1px solid light-dark(#e5e2da, #4a463c);
   border-radius: 999px;
