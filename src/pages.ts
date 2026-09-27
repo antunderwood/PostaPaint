@@ -179,6 +179,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
     `
 <div class="cover" id="cover">
   <button class="postcard-back" id="open-card">
+    <span class="cover-face">
     <span class="cover-left">
       <span class="cover-eyebrow">postapaint</span>
       ${
@@ -202,11 +203,15 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
       </span>
       <span class="cover-turn">Turn over</span>
     </span>
+    </span>
+    <!-- the picture side: turning the card over is the reveal. Same URL as
+         the wall image, so it costs no second fetch -->
+    <span class="cover-art" aria-hidden="true"><img src="${escapeHtml(card.image_url)}" alt=""></span>
   </button>
 </div>
 <noscript><style>
 .cover { display: none; }
-.card-view.sealed .card-art img, .card-view.sealed figcaption, .card-view.sealed .card-message,
+.card-view.sealed figcaption, .card-view.sealed .card-message,
 .card-view.sealed .card-replies, .card-view.sealed .card-footer { animation-play-state: running !important; }
 </style></noscript>
 <main class="card-view sealed">
@@ -274,18 +279,38 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
   box.addEventListener('cancel', e => { e.preventDefault(); go(false) })
   box.addEventListener('close', () => document.body.classList.remove('zoomed'))
 
-  // Opening ceremony: the reveal animations sit paused behind the
-  // postcard's address side; turning it over lets them play. A postcard
-  // gets turned over, every visit.
+  // Opening ceremony: the card arrives address side up. Turning it over
+  // shows the picture on its other side, which then flies to its place on
+  // the wall (a view transition), and the rest of the page fades up after
+  // it. A postcard gets turned over, every visit.
   const cover = document.getElementById('cover')
-  document.getElementById('open-card').addEventListener('click', () => {
-    document.querySelector('.card-view').classList.remove('sealed')
-    cover.classList.add('opening')
-    setTimeout(() => cover.remove(), 1000)
-    // the sender's "read the reply" email links to #replies; honour it
-    // once the card is open (the fixed cover swallows the initial jump)
+  const view = document.querySelector('.card-view')
+  const reveal = () => {
+    cover.remove()
+    view.classList.remove('sealed')
+  }
+  // the sender's "read the reply" email links to #replies; honour it
+  // once the card is open (the fixed cover swallows the initial jump)
+  const toReplies = () => {
     if (location.hash === '#replies')
       setTimeout(() => document.getElementById('replies').scrollIntoView({ behavior: 'smooth' }), 900)
+  }
+  document.getElementById('open-card').addEventListener('click', () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return reveal(), toReplies()
+    cover.classList.add('turned')
+    // the turn takes 0.9s; hold the picture side a beat before it flies
+    setTimeout(() => {
+      toReplies()
+      if (!document.startViewTransition) {
+        cover.classList.add('opening')
+        view.classList.remove('sealed')
+        return setTimeout(() => cover.remove(), 1000)
+      }
+      // a slower flight than the lightbox's zoom: scoped by a class
+      document.documentElement.classList.add('revealing')
+      document.startViewTransition(reveal).finished.finally(() =>
+        document.documentElement.classList.remove('revealing'))
+    }, 1200)
   }, { once: true })
 
   // Write back: post the note, pin it to the wall in place, thank the writer

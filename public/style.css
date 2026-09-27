@@ -590,6 +590,15 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   animation-duration: 0.45s;
   animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* the opening reveal: the picture flies from the turned card to the wall,
+   and the card stock dissolves at the same pace */
+html.revealing::view-transition-group(*) { animation-duration: 0.8s; }
+/* The stock goes first (lingering, its edge showed under the picture).
+   A plain faster crossfade leaves both halves part-transparent mid-way,
+   and the canvas shows through; so the wall stays opaque underneath and
+   only the old card fades, on top of it. */
+html.revealing::view-transition-new(root) { animation: none; }
+html.revealing::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation-duration: 0.3s; }
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
@@ -608,15 +617,16 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   padding: clamp(14px, 3vw, 30px);
   background: var(--mat);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
-  animation: lights 1.8s ease-out both;
 }
+/* while sealed, the picture's transition name belongs to the cover's side */
+.card-view.sealed .art-zoom img { view-transition-name: none; }
 
 .card-art figcaption {
   margin-top: 26px;
   font-size: 0.78rem;
   letter-spacing: 0.06em;
   color: rgba(242, 239, 228, 0.75);
-  animation: fadeup 0.8s ease-out 1.5s both;
+  animation: fadeup 0.8s ease-out 0.5s both;
 }
 .card-art figcaption cite { display: block; font-family: var(--serif-text); font-style: italic; font-size: 1rem; letter-spacing: 0; color: var(--wall-text); }
 .card-art figcaption span { display: block; margin-top: 2px; }
@@ -647,7 +657,7 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   max-width: 560px;
   text-align: center;
   margin-top: clamp(28px, 5vh, 52px);
-  animation: fadeup 0.9s ease-out 2s both;
+  animation: fadeup 0.9s ease-out 0.8s both;
 }
 
 .card-text {
@@ -675,26 +685,20 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   align-items: baseline;
   font-size: 0.8rem;
   color: rgba(242, 239, 228, 0.6);
-  animation: fadeup 0.9s ease-out 2.4s both;
+  animation: fadeup 0.9s ease-out 1.2s both;
 }
 .card-footer .wordmark { color: var(--wall-text); }
 .card-footer a { text-decoration-color: rgba(242, 239, 228, 0.6); }
-
-@keyframes lights {
-  from { opacity: 0; filter: brightness(0.2); }
-  to { opacity: 1; filter: brightness(1); }
-}
 @keyframes fadeup {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: none; }
 }
 
 /* ---------- opening ceremony ----------
-   The reveal waits, paused, behind the postcard's address side: divider,
-   postage, ruled address lines. Turning the card over starts the reveal
-   and the lights come up. */
+   The card arrives address side up: divider, postage, ruled address
+   lines. Turning it over shows the picture on the other side, which flies
+   to the wall; the page's fade-ups wait, paused, until then. */
 
-.card-view.sealed .card-art img,
 .card-view.sealed .card-art figcaption,
 .card-view.sealed .card-message,
 .card-view.sealed .card-replies,
@@ -706,17 +710,25 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   z-index: 10;
   background: var(--wall);
   display: grid;
-  place-items: center;
-  padding: 20px;
+  /* safe: a card grown taller than the screen (large text, a landscape
+     phone) scrolls from its top rather than being cut off above it */
+  place-items: safe center;
+  /* hidden across: a tall card's 1deg tilt pokes a corner ~2px past a
+     phone's edge, and must not become a sideways scroll */
+  overflow: hidden auto;
+  padding: 20px 12px;
   perspective: 1400px;
   transition: opacity 0.5s ease 0.45s;
 }
 
 /* a landscape postcard, back up, dropped on the doormat */
 .postcard-back {
+  position: relative;
+  transform-style: preserve-3d; /* two real sides: address and picture */
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  width: min(620px, 94vw);
+  /* the padded space, not the viewport: 94vw overran the padding on a
+     phone, which safe centring would then clip on the right */
+  width: min(620px, 100%);
   aspect-ratio: 3 / 2; /* grows taller if the copy needs it */
   padding: 0;
   background: var(--mat);
@@ -725,10 +737,46 @@ body.zoomed .art-zoom img { view-transition-name: none; }
   transform: rotate(-1deg);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  transition: transform 0.9s cubic-bezier(0.6, 0.05, 0.3, 1), opacity 0.45s ease 0.6s;
+  transition: transform 0.9s cubic-bezier(0.6, 0.05, 0.3, 1);
 }
-/* mid-turn the card shows plain stock, not mirrored text */
+/* each side shows only while it faces the reader: never mirrored text */
 .postcard-back > * { backface-visibility: hidden; }
+
+/* The address side. Its halves sit side by side while their em-based
+   widths fit, and stack once large text makes them too wide, instead of
+   pushing the address half off the card. The divider is drawn on both
+   the address half's left and top edges, each pulled 1px outside: the
+   face's clip hides whichever one runs along the card's own edge, so it
+   reads as a vertical divider side by side, horizontal stacked. clip-path,
+   not overflow: a scroll container stops counting its content towards
+   the card's height, so the card would not grow to fit stacked halves.
+   (The clip lives here, not on the card: it would flatten the card's 3D.) */
+.cover-face {
+  display: flex;
+  flex-wrap: wrap;
+  clip-path: inset(0);
+}
+.cover-left { flex: 1.2 1 11em; }
+.cover-right { flex: 1 1 9em; margin: -1px 0 0 -1px; border-top: 1px solid #ddd9cd; }
+
+/* the picture side, pre-turned to face away; 1px proud of the stock on
+   its own side, so it never z-fights with the card's background */
+.cover-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 22px);
+  transform: rotateY(180deg) translateZ(1px);
+}
+.cover-art img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  view-transition-name: artwork;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
 
 .cover-left {
   display: flex;
@@ -792,12 +840,11 @@ body.zoomed .art-zoom img { view-transition-name: none; }
 }
 .postcard-back:hover .cover-turn { text-decoration: underline; text-underline-offset: 3px; }
 
-.cover.opening { opacity: 0; pointer-events: none; }
 /* turning the postcard over: a half-turn around its vertical axis */
-.cover.opening .postcard-back {
-  transform: rotate(-1deg) rotateY(-180deg);
-  opacity: 0;
-}
+.cover.turned { pointer-events: none; }
+.cover.turned .postcard-back { transform: rotate(-1deg) rotateY(-180deg); }
+/* browsers without view transitions: the turned card just fades away */
+.cover.opening { opacity: 0; }
 
 /* ---------- writing back ----------
    Replies are small paper notes pinned to the wall beside the card;
