@@ -664,6 +664,9 @@ function mountTurnstile() {
   // browser blocks the challenge script.
   turnstileWidget = turnstile.render('#ts-widget', {
     sitekey: me.sitekey,
+    // the normal widget is a fixed 300px; with large text on a phone the
+    // dialog is narrower than that, so fall back to the compact one
+    size: $('ts-widget').clientWidth < 300 ? 'compact' : 'normal',
     callback: t => (turnstileToken = t),
     'expired-callback': () => (turnstileToken = ''),
     'error-callback': () => {

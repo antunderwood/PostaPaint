@@ -158,8 +158,11 @@ button {
 #search-form:focus-within { border-bottom-color: var(--red); }
 
 /* kind selector + button move as one unit: either both fit alongside
-   the input, or both wrap to their own row together */
-.search-controls { display: flex; align-items: center; flex-shrink: 0; gap: 4px; }
+   the input, or both wrap to their own row together. Past that (large
+   text on a phone, where even the pair is wider than the screen) they
+   wrap within the unit rather than widening the page off-screen. */
+.search-controls { display: flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 4px; }
+#kind { max-width: 100%; }
 
 #search-form button {
   text-transform: uppercase;
@@ -1035,7 +1038,10 @@ a.send { text-decoration: none; }
     padding-left: 82px; /* aligns under the text, past the 64px thumb + gap */
   }
   /* two-up gallery on phones: one giant frame per row wastes the visit */
-  .grid { grid-template-columns: repeat(2, 1fr); gap: 22px 14px; }
+  /* minmax(0, …): bare 1fr cannot shrink below a caption's longest word,
+     which at large text widened the page past the screen */
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
+  .work-caption { overflow-wrap: anywhere; }
   .frame { padding: 8px; }
 }
 
