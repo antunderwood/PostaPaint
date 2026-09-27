@@ -3,6 +3,7 @@ import {
   clearSessionCookie,
   getSessionUserId,
   makeSessionCookie,
+  safeNext,
   verifyTurnstile,
   verifyWebhook,
 } from './auth'
@@ -224,7 +225,7 @@ async function fetchArtwork(source: string, id: string): Promise<Artwork | null>
 }
 
 async function login(req: Request, env: Env, origin: string): Promise<Response> {
-  const body = await readJson<{ email?: string; turnstileToken?: string }>(req)
+  const body = await readJson<{ email?: string; turnstileToken?: string; next?: string }>(req)
   const email = (body?.email ?? '').trim().toLowerCase()
   if (!isEmail(email)) return json({ error: 'Enter a valid email address.' }, 400)
   const ip = req.headers.get('CF-Connecting-IP')
@@ -247,7 +248,10 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
   )
     .bind(token, email)
     .run()
-  const link = `${origin}/api/login/verify?token=${token}`
+  // the page they were on when asked to sign in (a card back's ?reply=
+  // context, say) rides in the link, so the round trip lands them back there
+  const next = safeNext(body?.next)
+  const link = `${origin}/api/login/verify?token=${token}${next === '/' ? '' : `&next=${encodeURIComponent(next)}`}`
   // Local dev only: skip email, hand the link straight back to the browser.
   // Safe because production traffic can never arrive with a localhost origin.
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin)) {
@@ -286,7 +290,7 @@ async function tokenIsLive(env: Env, token: string): Promise<boolean> {
 async function loginVerify(env: Env, url: URL): Promise<Response> {
   const token = url.searchParams.get('token') ?? ''
   if (!(await tokenIsLive(env, token))) return expiredLoginPage()
-  return new Response(confirmLoginPage(token), { headers: HTML })
+  return new Response(confirmLoginPage(token, safeNext(url.searchParams.get('next'))), { headers: HTML })
 }
 
 async function loginConfirm(env: Env, url: URL): Promise<Response> {
@@ -306,7 +310,10 @@ async function loginConfirm(env: Env, url: URL): Promise<Response> {
     .first<{ id: string }>()
   return new Response(null, {
     status: 302,
-    headers: { Location: '/', 'Set-Cookie': await makeSessionCookie(user!.id, env.SESSION_SECRET) },
+    headers: {
+      Location: safeNext(url.searchParams.get('next')),
+      'Set-Cookie': await makeSessionCookie(user!.id, env.SESSION_SECRET),
+    },
   })
 }
 

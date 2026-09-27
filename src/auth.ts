@@ -81,6 +81,20 @@ export async function verifyTurnstile(
   }
 }
 
+// Where sign-in returns to. Arrives from the browser and rides in the
+// emailed link, so it is attacker-controllable: resolve it against a
+// dummy origin and keep it only if it stays on that origin. That catches
+// "//evil", "/\evil" and tab/newline tricks the URL parser normalises.
+export function safeNext(next: unknown): string {
+  if (typeof next !== 'string' || !next.startsWith('/')) return '/'
+  try {
+    const u = new URL(next, 'http://x')
+    return u.origin === 'http://x' ? u.pathname + u.search + u.hash : '/'
+  } catch {
+    return '/'
+  }
+}
+
 // Resend webhooks use Svix signatures: HMAC-SHA256 over "id.timestamp.body",
 // base64, listed space-separated as "v1,<sig>" in the svix-signature header.
 export async function verifyWebhook(secret: string, req: Request, body: string): Promise<boolean> {

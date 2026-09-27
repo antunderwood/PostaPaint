@@ -137,7 +137,7 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
   // sign-in; the hint under the buttons says so). The sender gets no
   // card-back button: it would address a card to themselves.
   const cardBackLink = `<a class="reply-card" href="${cardBackHref}">send a card back</a>`
-  const cardBackHint = 'you choose your own artwork, and sign in first'
+  const cardBackHint = 'you choose your own artwork, and sign in to send it'
   return `
   <section class="card-replies" id="replies">
     <ul class="reply-list" id="reply-list">${replies.map(replyLi).join('')}</ul>
@@ -155,7 +155,7 @@ function writeBackBlock(card: CardRow, replies: ReplyRow[], backTo: BackTo): str
         <button class="send" type="submit">Send a reply</button>
         ${backTo.isSender ? '' : `<a class="send send-card" href="${cardBackHref}">Send a card back</a>`}
       </div>
-      ${backTo.isSender ? '' : `<p class="reply-or-hint">Sending a card back means picking your own artwork, and signing in first.</p>`}
+      ${backTo.isSender ? '' : `<p class="reply-or-hint">Sending a card back means picking your own artwork, and signing in to send it.</p>`}
       <p class="form-error" id="reply-error" role="alert"></p>
     </form>`
     }
@@ -446,12 +446,12 @@ export const notFoundPage = () =>
 // A separate tap-through step: some mail apps (Gmail's link scanner in
 // particular) fetch the emailed link automatically before the user opens
 // it, which would burn a single-use token if that GET logged them in.
-export const confirmLoginPage = (token: string) =>
+export const confirmLoginPage = (token: string, next: string) =>
   layout(
     'Sign in, PostaPaint',
     `
 <main class="notice">
   <h1>Sign in to PostaPaint</h1>
-  <p><a href="/api/login/confirm?token=${encodeURIComponent(token)}">Tap to finish signing in</a></p>
+  <p><a href="${escapeHtml(`/api/login/confirm?token=${encodeURIComponent(token)}&next=${encodeURIComponent(next)}`)}">Tap to finish signing in</a></p>
 </main>`,
   )

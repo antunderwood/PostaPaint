@@ -12,6 +12,7 @@ const $ = id => document.getElementById(id)
 const store = {
   get(k) { try { return localStorage.getItem(k) } catch { return null } },
   set(k, v) { try { localStorage.setItem(k, v) } catch {} },
+  del(k) { try { localStorage.removeItem(k) } catch {} },
 }
 
 const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonlight', 'garden', 'music', 'birds', 'winter', 'dance', 'mountains', 'japan']
@@ -85,15 +86,15 @@ async function init() {
     const b = $('reply-banner')
     b.hidden = false
     const who = Object.assign(document.createElement('strong'), { textContent: replyCtx.to })
-    // front-load the sign-in: a card back needs an account, so signed-out
-    // repliers are told and prompted now, not after they have picked art
-    if (me.email)
-      b.append('You are sending a card back to ', who, '. Pick an artwork below and write your note; we know where it is going.')
-    else
-      b.append('To send a card back to ', who, ", sign in first, then pick an artwork and write your note. We already know where it's going.")
+    // a card back needs an account, but only at Send: the draft survives
+    // the sign-in, so say so now rather than surprise them later
+    b.append(
+      'You are sending a card back to ', who,
+      '. Pick an artwork below and write your note; we know where it is going.',
+      me.email ? '' : " You'll sign in when you send it.",
+    )
   }
   if (!me.email) loadTurnstileScript()
-  if (replyCtx && !me.email) openLogin()
   search(TERMS[Math.floor(Math.random() * TERMS.length)])
 
   $('search-form').addEventListener('submit', e => {
@@ -156,6 +157,8 @@ async function init() {
     rootMargin: '800px',
   })
   io.observe($('sentinel'))
+  const draft = takeDraft()
+  if (draft) restoreDraft(draft)
 }
 
 function themeToggle() {
@@ -186,13 +189,14 @@ function renderNav() {
     const who = Object.assign(document.createElement('span'), { className: 'me', textContent: me.email })
     const out = Object.assign(document.createElement('button'), { textContent: 'Sign out' })
     out.addEventListener('click', async () => {
+      store.del('draft')
       await fetch('/api/logout', { method: 'POST' })
       location.reload()
     })
     nav.append(hist, who, out)
   } else {
     const btn = Object.assign(document.createElement('button'), { textContent: 'Sign in' })
-    btn.addEventListener('click', openLogin)
+    btn.addEventListener('click', () => openLogin())
     nav.append(btn)
   }
 }
@@ -357,8 +361,8 @@ async function openArtwork(w) {
 
 /* ---------- compose ---------- */
 
+// open to everyone: sign-in is asked for at Send, once the card is written
 function pick(w) {
-  if (!me.email) return openLogin()
   selected = w
   // like a printed postcard back: the picture is on the front, the back
   // carries postage and a printed credit line for what's on the front
@@ -368,7 +372,7 @@ function pick(w) {
   $('compose-error').textContent = ''
   // remembered per signed-in account, not per browser: two accounts (or
   // two people) sharing a device must never inherit each other's name
-  $('sender').value ||= store.get(`senderName:${me.email}`) || ''
+  if (me.email) $('sender').value ||= store.get(`senderName:${me.email}`) || ''
   if (replyCtx) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
@@ -474,6 +478,7 @@ function fillPreviewAbout() {
 }
 
 async function sendCard() {
+  if (!me.email) return signInToSend()
   const btn = $('preview-send')
   const err = $('preview-error')
   err.textContent = ''
@@ -506,15 +511,13 @@ async function sendCard() {
       return
     }
     const j = await res.json()
-    if (res.status === 401) {
-      $('compose').close()
-      return openLogin()
-    }
+    if (res.status === 401) return signInToSend() // session expired mid-compose
     if (!res.ok && !j.id) {
       err.textContent = j.error || 'Something went wrong.'
       return
     }
     store.set(`senderName:${me.email}`, $('sender').value)
+    store.del('draft')
     if (!replyCtx) {
       // the server upserted this recipient regardless of email outcome;
       // mirror that locally so it shows as a chip without a re-fetch
@@ -562,6 +565,62 @@ async function sendCard() {
   }
 }
 
+/* ---------- draft: survives the sign-in round trip ---------- */
+
+// Signing in is a trip to the inbox, and the magic link usually opens a
+// new tab, so the card in progress waits in localStorage (sessionStorage
+// is per tab). It holds a third party's address, so it lives an hour at
+// most, is restored once, and is cleared on send and sign-out.
+const DRAFT_TTL = 3600_000
+
+function signInToSend() {
+  const { source, id, img, title, artist } = selected
+  store.set('draft', JSON.stringify({
+    at: Date.now(),
+    reply: replyCtx?.id ?? null,
+    work: { source, id, img, title, artist },
+    message: $('message').value,
+    sender: $('sender').value,
+    recipientName: $('recipient-name').value,
+    recipientEmail: $('recipient').value,
+    includeAbout: $('include-about').checked,
+    deliverAt: $('deliver-later').checked ? $('deliver-at').value : '',
+  }))
+  $('compose').close()
+  openLogin(true)
+}
+
+// ponytail: restores into whichever account signs in next; a draft
+// written signed out has no account to scope it to. It carries the typed
+// sender name too: one-shot and an hour old at most, it cannot become a
+// lasting default the way a browser-wide stored name would.
+function takeDraft() {
+  let d = null
+  try { d = JSON.parse(store.get('draft')) } catch {}
+  if (!d || !(Date.now() - d.at < DRAFT_TTL)) {
+    store.del('draft')
+    return null
+  }
+  if (!me.email) return null // keep it until the sign-in lands
+  store.del('draft')
+  // a card back drafted on one reply link is not restored onto another
+  return d.reply === (replyCtx?.id ?? null) && MUSEUMS[d.work?.source] ? d : null
+}
+
+function restoreDraft(d) {
+  $('message').value = d.message
+  $('sender').value = d.sender || '' // pick() only fills an empty field
+  $('recipient-name').value = d.recipientName
+  $('recipient').value = d.recipientEmail
+  $('include-about').checked = d.includeAbout
+  $('deliver-later').checked = !!d.deliverAt
+  $('deliver-at').value = d.deliverAt
+  $('deliver-at').hidden = !d.deliverAt
+  // the museum notes feed the preview; refetched rather than stored
+  MUSEUMS[d.work.source].artwork(d.work.id).then(a => (d.work.about = a)).catch(() => {})
+  pick(d.work)
+}
+
 /* ---------- login ---------- */
 
 function loadTurnstileScript() {
@@ -596,7 +655,8 @@ function mountTurnstile() {
   })
 }
 
-function openLogin() {
+function openLogin(saved = false) {
+  $('login-draft').hidden = !saved
   $('login-error').textContent = ''
   $('login-done').hidden = true
   $('login-form').hidden = false
@@ -619,7 +679,8 @@ async function requestLoginLink(e) {
   const res = await fetch('/api/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: $('login-email').value, turnstileToken: token }),
+    // the link lands back on this page (a card back keeps its ?reply=)
+    body: JSON.stringify({ email: $('login-email').value, turnstileToken: token, next: location.pathname + location.search }),
   })
   const j = await res.json()
   if (!res.ok) {

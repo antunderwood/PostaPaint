@@ -2,7 +2,7 @@
 // HTML escaping. Run with: npm test (Node 22.6+ strips types natively).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeSessionCookie, getSessionUserId, verifyWebhook } from '../src/auth.ts'
+import { makeSessionCookie, getSessionUserId, safeNext, verifyWebhook } from '../src/auth.ts'
 import { escapeHtml } from '../src/pages.ts'
 
 const SECRET = 'test-secret'
@@ -82,6 +82,18 @@ test('stale webhook timestamp is rejected (replay window)', async () => {
     body,
   )
   assert.equal(ok, false)
+})
+
+// --- sign-in return path ---
+
+test('safeNext keeps same-origin paths', () => {
+  assert.equal(safeNext('/?reply=abc&to=Ann'), '/?reply=abc&to=Ann')
+  assert.equal(safeNext('/history'), '/history')
+})
+
+test('safeNext refuses anything that leaves the origin', () => {
+  for (const bad of ['//evil.com', '/\\evil.com', '/\t/evil.com', 'https://evil.com', 'evil.com', '', null, 42])
+    assert.equal(safeNext(bad), '/', String(bad))
 })
 
 // --- escaping ---
