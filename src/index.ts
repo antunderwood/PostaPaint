@@ -6,7 +6,7 @@ import {
   verifyTurnstile,
   verifyWebhook,
 } from './auth'
-import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
+import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, confirmLoginPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 import { MUSEUMS } from '../public/museums.js'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
@@ -265,18 +265,38 @@ async function login(req: Request, env: Env, origin: string): Promise<Response> 
   return json({ ok: true })
 }
 
+const expiredLoginPage = () =>
+  new Response(
+    messagePage('Link expired', 'This sign-in link is invalid or has expired. Request a new one.'),
+    { status: 400, headers: HTML },
+  )
+
+async function tokenIsLive(env: Env, token: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 FROM login_tokens WHERE token = ?1 AND used = 0 AND expires_at > datetime('now')`,
+  )
+    .bind(token)
+    .first()
+  return !!row
+}
+
+// GET, but deliberately does not consume the token: mail clients (Gmail's
+// link scanner especially) fetch emailed links automatically, which would
+// burn a single-use token before the user ever taps it.
 async function loginVerify(env: Env, url: URL): Promise<Response> {
+  const token = url.searchParams.get('token') ?? ''
+  if (!(await tokenIsLive(env, token))) return expiredLoginPage()
+  return new Response(confirmLoginPage(token), { headers: HTML })
+}
+
+async function loginConfirm(env: Env, url: URL): Promise<Response> {
   const token = url.searchParams.get('token') ?? ''
   const row = await env.DB.prepare(
     `SELECT email FROM login_tokens WHERE token = ?1 AND used = 0 AND expires_at > datetime('now')`,
   )
     .bind(token)
     .first<{ email: string }>()
-  if (!row)
-    return new Response(
-      messagePage('Link expired', 'This sign-in link is invalid or has expired. Request a new one.'),
-      { status: 400, headers: HTML },
-    )
+  if (!row) return expiredLoginPage()
   await env.DB.prepare(`UPDATE login_tokens SET used = 1 WHERE token = ?1`).bind(token).run()
   const user = await env.DB.prepare(
     `INSERT INTO users (id, email) VALUES (?1, ?2)
@@ -624,6 +644,7 @@ export default {
     try {
       if (p === '/api/login' && req.method === 'POST') return await login(req, env, url.origin)
       if (p === '/api/login/verify') return await loginVerify(env, url)
+      if (p === '/api/login/confirm') return await loginConfirm(env, url)
       if (p === '/api/logout' && req.method === 'POST')
         // 303 works for both fetch() calls and plain form posts
         return new Response(null, {

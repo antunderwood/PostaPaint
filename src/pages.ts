@@ -442,3 +442,16 @@ export const messagePage = (title: string, text: string) =>
 
 export const notFoundPage = () =>
   messagePage('Not found', 'This card does not exist, or the link is incomplete.')
+
+// A separate tap-through step: some mail apps (Gmail's link scanner in
+// particular) fetch the emailed link automatically before the user opens
+// it, which would burn a single-use token if that GET logged them in.
+export const confirmLoginPage = (token: string) =>
+  layout(
+    'Sign in, PostaPaint',
+    `
+<main class="notice">
+  <h1>Sign in to PostaPaint</h1>
+  <p><a href="/api/login/confirm?token=${encodeURIComponent(token)}">Tap to finish signing in</a></p>
+</main>`,
+  )
