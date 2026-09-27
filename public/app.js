@@ -273,6 +273,7 @@ async function loadMore(first) {
       return true
     })
     if (first) $('grid').replaceChildren()
+    if (first && works.length) dressHeroCard(works)
     works.forEach((w, i) => $('grid').append(workCard(w, i)))
     state.shown += works.length
     $('status').textContent = state.shown
@@ -289,6 +290,29 @@ async function loadMore(first) {
     io.unobserve($('sentinel'))
     io.observe($('sentinel'))
   }
+}
+
+// The hero's sample postcard wears the first work of each new search
+// whose picture loads (museum images do fail: the grid drops those
+// tiles, and the card moves on to the next of the first few).
+// Wide screens only (CSS hides it on narrow ones, so a phone skips the
+// fetch). The first time a picture lands it turns over once by itself,
+// to show there is an address side; after that, hover turns it.
+let heroDemoed = false
+function dressHeroCard(works, i = 0) {
+  if (!matchMedia('(min-width: 900px)').matches || i >= Math.min(works.length, 6)) return
+  const w = works[i]
+  const card = $('hero-card')
+  const img = $('hero-img')
+  img.onerror = () => dressHeroCard(works, i + 1)
+  img.onload = () => {
+    card.classList.add('ready')
+    if (heroDemoed || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    heroDemoed = true
+    setTimeout(() => card.classList.remove('turned'), 1400)
+    setTimeout(() => card.classList.add('turned'), 3800)
+  }
+  img.src = MUSEUMS[w.source].detailImage(w.img)
 }
 
 function skeleton() {

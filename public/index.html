@@ -29,6 +29,7 @@
 
 <main>
   <section class="hero">
+    <div class="hero-text">
     <p class="eyebrow">Public-domain art, delivered as a card</p>
     <h1>Send a masterpiece.</h1>
     <p class="reply-banner" id="reply-banner" hidden></p>
@@ -48,6 +49,27 @@
       </div>
     </form>
     <div class="chips" id="chips" role="group" aria-label="Suggested searches"></div>
+    </div>
+    <!-- the product, shown: a sample postcard wearing the first work of
+         each search, the card page's own two-sided cover. Illustration
+         only, so hidden from assistive tech; wide screens only -->
+    <div class="hero-card-wrap" aria-hidden="true">
+      <div class="postcard-back hero-card turned" id="hero-card">
+        <span class="cover-face">
+          <span class="cover-left">
+            <span class="cover-eyebrow">postapaint</span>
+            <span class="cover-title">Wish you<br>were here</span>
+            <span class="cover-tease">A picture from the museums, and a note from you.</span>
+          </span>
+          <span class="cover-right">
+            <img class="postage" src="/stamp.png" alt="">
+            <span class="cover-address"><span>to someone</span><span>from you</span></span>
+            <span class="cover-turn">Free, no strings</span>
+          </span>
+        </span>
+        <span class="cover-art"><img id="hero-img" alt=""></span>
+      </div>
+    </div>
   </section>
 
   <p id="status" class="status" role="status"></p>

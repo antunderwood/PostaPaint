@@ -80,12 +80,17 @@ button {
 /* Signage: gallery labels and controls. Deliberately loud, and therefore
    rationed. A field label, a museum credit and a signature are not signage:
    they get the quiet register below, so hierarchy survives. */
-.eyebrow, .badge, .chip {
+.eyebrow, .badge {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-weight: 500;
 }
+/* chips are suggestions, not signage: fourteen uppercase, letter-spaced
+   pills shouted over the heading. Sentence case, the first letter raised
+   in CSS so the search terms themselves stay as typed */
+.chip { font-size: 0.85rem; font-weight: 500; }
+.chip::first-letter { text-transform: uppercase; }
 
 .field-label, .work-source { font-size: 0.78rem; font-weight: 500; letter-spacing: 0; }
 
@@ -123,7 +128,34 @@ button {
 /* ---------- hero ---------- */
 
 .hero {
-  padding: clamp(40px, 8vh, 90px) clamp(16px, 4vw, 48px) 24px;
+  padding: clamp(28px, 5vh, 60px) clamp(16px, 4vw, 48px) 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(32px, 5vw, 80px);
+}
+
+/* The sample postcard: the card page's cover, picture side up, tilted
+   beside the heading. Hover (or its one demo turn) shows the address
+   side. Wide screens only: on a phone it would push the art back down.
+   It fades in once its first picture has loaded; the space is held from
+   the start, so nothing shifts when it does. */
+.hero-card-wrap { display: none; perspective: 1400px; }
+@media (min-width: 900px) {
+  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); }
+  .hero-card-wrap { display: block; }
+}
+.postcard-back.hero-card {
+  cursor: default;
+  opacity: 0;
+  transform: rotate(2deg);
+  transition: transform 0.9s cubic-bezier(0.6, 0.05, 0.3, 1), opacity 0.6s ease;
+  box-shadow: 0 24px 60px light-dark(rgba(27, 27, 22, 0.22), rgba(0, 0, 0, 0.6));
+}
+.postcard-back.hero-card.ready { opacity: 1; }
+.postcard-back.hero-card.turned { transform: rotate(2deg) rotateY(-180deg); }
+@media (hover: hover) {
+  .hero-card-wrap:hover .postcard-back.hero-card.turned { transform: rotate(2deg); }
 }
 
 .eyebrow { color: var(--red); margin: 0 0 14px; }
@@ -233,7 +265,7 @@ button {
 .art-meta { margin: 0; color: var(--stone); font-size: 0.85rem; }
 .art-desc { margin: 0; color: var(--stone); font-size: 0.9rem; line-height: 1.6; }
 .art-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.art-tags .tag { font-size: 0.65rem; padding: 4px 10px; margin: 0; }
+.art-tags .tag { font-size: 0.78rem; padding: 4px 10px; margin: 0; }
 #art-link { font-size: 0.85rem; color: var(--stone); }
 .artwork-info .send { margin-top: 10px; }
 
@@ -254,9 +286,16 @@ button {
 }
 .chips::-webkit-scrollbar { display: none; }
 
-/* fade the row's right edge where it can overflow, as a swipe hint */
+/* fade the row's right edge where it can overflow, as a swipe hint; the
+   suggestions always can, now that they share the hero with the postcard */
 @media (max-width: 900px) {
   .chips {
+    mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
+  }
+}
+@media (min-width: 900px) {
+  #chips {
     mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
     -webkit-mask-image: linear-gradient(to right, black calc(100% - 44px), transparent);
   }
@@ -830,9 +869,11 @@ html.revealing::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; 
   display: block;
   max-width: 100%;
   max-height: 100%;
-  view-transition-name: artwork;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
+/* card page only: the home page's sample card reuses this markup, and a
+   second "artwork" there would abort the tile-to-detail transition */
+.cover .cover-art img { view-transition-name: artwork; }
 
 .cover-left {
   display: flex;
