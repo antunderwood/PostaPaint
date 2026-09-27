@@ -273,7 +273,7 @@ async function loadMore(first) {
       return true
     })
     if (first) $('grid').replaceChildren()
-    works.forEach(w => $('grid').append(workCard(w)))
+    works.forEach((w, i) => $('grid').append(workCard(w, i)))
     state.shown += works.length
     $('status').textContent = state.shown
       ? ''
@@ -307,9 +307,11 @@ const interleave = lists => {
   return out
 }
 
-function workCard(w) {
+function workCard(w, i) {
   const btn = document.createElement('button')
   btn.className = 'work'
+  // each batch arrives in a quick ripple rather than all at once
+  btn.style.setProperty('--i', Math.min(i, 12))
   const frame = document.createElement('span')
   frame.className = 'frame loading'
   const img = Object.assign(document.createElement('img'), {
@@ -332,17 +334,42 @@ function workCard(w) {
   })
   cap.append(title, artist, src)
   btn.append(frame, cap)
-  btn.addEventListener('click', () => openArtwork(w))
+  btn.addEventListener('click', () => openArtwork(w, img))
   return btn
 }
 
 /* ---------- artwork detail ---------- */
 
-async function openArtwork(w) {
+// The tile's picture grows into the dialog's: a view transition, with the
+// name handed from one to the other inside the update. Browsers without
+// view transitions just open the dialog; reduced motion is handled in CSS.
+// ponytail: opening only; closing fades rather than shrinking back to the
+// tile, which would need Escape, the close chip and the backdrop intercepted
+function morphOpen(from, to, open) {
+  if (!document.startViewTransition) return open()
+  from.style.viewTransitionName = 'artwork'
+  document.startViewTransition(() => {
+    from.style.viewTransitionName = ''
+    to.style.viewTransitionName = 'artwork'
+    open()
+  }).finished.finally(() => (to.style.viewTransitionName = ''))
+}
+
+async function openArtwork(w, from) {
   selected = w
-  // grid images are small; the detail view deserves more pixels
-  $('art-img').src = MUSEUMS[w.source].detailImage(w.img)
-  $('art-img').alt = w.title
+  const art = $('art-img')
+  // open on the grid image, already decoded, so the morph never waits on
+  // the network; --ar sizes it as the detail image will be, so the swap
+  // to more pixels once they arrive does not shift the layout
+  art.src = w.img
+  art.alt = w.title
+  art.style.setProperty('--ar', from.naturalWidth ? from.naturalWidth / from.naturalHeight : '')
+  const detail = MUSEUMS[w.source].detailImage(w.img)
+  if (detail !== w.img) {
+    const hi = new Image()
+    hi.src = detail
+    hi.decode().then(() => selected === w && (art.src = detail)).catch(() => {})
+  }
   $('art-title').textContent = w.title
   $('art-artist').textContent = w.artist
   $('art-meta').textContent = ''
@@ -351,7 +378,7 @@ async function openArtwork(w) {
   const link = $('art-link')
   link.href = MUSEUMS[w.source].page(w.id)
   link.textContent = `View at ${MUSEUMS[w.source].label}`
-  $('artwork').showModal()
+  morphOpen(from, art, () => $('artwork').showModal())
   try {
     const d = await MUSEUMS[w.source].artwork(w.id)
     if (!d) return
