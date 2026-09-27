@@ -73,7 +73,24 @@
 
 <dialog id="compose" aria-label="Write your card">
   <button class="dialog-close" type="button" data-close="compose" aria-label="Close">&times;</button>
-  <form id="compose-form" novalidate>
+  <form id="compose-form" class="compose" novalidate>
+    <!-- live, beside the writing: the card page exactly as the recipient
+         will see it, in the same order (picture, credit, notes, note) -->
+    <section class="compose-wall" aria-labelledby="wall-label">
+      <div class="wall-inner">
+        <p class="wall-label" id="wall-label">What they will see</p>
+        <img id="preview-img" alt="">
+        <p class="wall-caption"><cite id="wall-title"></cite><span id="wall-artist"></span><span id="wall-museum"></span></p>
+        <details class="card-about" id="preview-about" hidden>
+          <summary>About this artwork</summary>
+          <p id="preview-about-meta" hidden></p>
+          <p id="preview-about-desc" hidden></p>
+          <p class="about-tags" id="preview-about-tags" hidden></p>
+        </details>
+        <p class="preview-text" id="preview-text"></p>
+        <p class="preview-from" id="preview-from"></p>
+      </div>
+    </section>
     <div class="postcard">
       <div class="postcard-left">
         <label class="field-label" for="message">Your message <span id="char-count" class="char-count" aria-hidden="true"></span></label>
@@ -100,7 +117,6 @@
         <figure class="stamp">
           <img src="/stamp.png" alt="">
         </figure>
-        <p class="compose-caption" id="compose-caption"></p>
         <label class="field-label" id="to-label" for="recipient-name">To</label>
         <p class="reply-to-line" id="reply-to-line" hidden></p>
         <div class="chips" id="recipient-chips" role="group" aria-label="Previous recipients" hidden></div>
@@ -112,34 +128,17 @@
         <label class="field-label deliver-label"><input type="checkbox" id="include-about" checked> Include the museum's notes on the artwork</label>
         <label class="field-label deliver-label"><input type="checkbox" id="deliver-later"> Send later</label>
         <input type="datetime-local" id="deliver-at" hidden aria-label="Delivery date and time">
-        <button class="send" type="submit">Preview card</button>
+        <!-- who and when, said in words right where the decision is made -->
+        <p class="send-summary" id="send-summary" aria-live="polite"></p>
+        <button class="send" id="compose-send" type="submit">Send card</button>
         <p class="form-error" id="compose-error" role="alert"></p>
       </div>
     </div>
   </form>
-  <div id="compose-preview" class="compose-preview" hidden>
-    <div class="preview-wall">
-      <img id="preview-img" alt="">
-      <p class="preview-text" id="preview-text"></p>
-      <p class="preview-from" id="preview-from"></p>
-      <div class="card-about" id="preview-about" hidden>
-        <p class="about-label">Included: about this artwork</p>
-        <p id="preview-about-meta" hidden></p>
-        <p id="preview-about-desc" hidden></p>
-        <p class="about-tags" id="preview-about-tags" hidden></p>
-      </div>
-    </div>
-    <div class="preview-actions">
-      <p class="preview-note" id="preview-note"></p>
-      <button type="button" class="send" id="preview-send">Send card</button>
-      <button type="button" class="row-action" id="preview-back">Edit</button>
-      <p class="form-error" id="preview-error" role="alert"></p>
-    </div>
-  </div>
   <div id="compose-done" class="compose-done" hidden>
     <h2 id="done-heading">Card sent</h2>
     <p id="done-detail"></p>
-    <p class="done-link-row"><a id="done-link" href="/"></a><button id="copy-link" type="button">Copy link</button></p>
+    <p class="done-link-row"><a id="done-link" href="/"></a><button id="share-link" type="button" hidden>Share</button><button id="copy-link" type="button">Copy link</button></p>
     <button type="button" class="send" data-close="compose">Done</button>
   </div>
 </dialog>

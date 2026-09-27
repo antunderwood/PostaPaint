@@ -109,12 +109,18 @@ async function init() {
     $('artwork').close()
     pick(selected)
   })
-  $('compose-form').addEventListener('submit', showPreview)
-  $('preview-send').addEventListener('click', sendCard)
-  $('preview-back').addEventListener('click', () => {
-    $('compose-preview').hidden = true
-    $('compose-form').hidden = false
+  $('compose-form').addEventListener('submit', e => {
+    e.preventDefault()
+    if (!$('compose-form').reportValidity()) return
+    if ($('deliver-later').checked && !$('deliver-at').value) {
+      $('compose-error').textContent = 'Pick a delivery date, or untick "Send later".'
+      return
+    }
+    sendCard()
   })
+  // every keystroke and toggle redraws the wall: one listener for the lot
+  $('compose-form').addEventListener('input', renderWall)
+  $('compose-form').addEventListener('change', renderWall)
   $('message').addEventListener('input', () => {
     const n = $('message').value.length
     $('char-count').textContent = n > 800 ? `${n}/1000` : ''
@@ -145,6 +151,12 @@ async function init() {
     }),
   )
   $('login-form').addEventListener('submit', requestLoginLink)
+  // the phone's own share sheet (messages, mail, whatever they use)
+  // where the browser has one; Copy link stays for everyone else
+  $('share-link').hidden = !navigator.share
+  $('share-link').addEventListener('click', () =>
+    navigator.share({ url: $('done-link').href }).catch(() => {}), // dismissing the sheet rejects
+  )
   $('copy-link').addEventListener('click', () =>
     navigator.clipboard.writeText($('done-link').href).then(() => {
       $('copy-link').textContent = 'Copied'
@@ -343,8 +355,9 @@ async function openArtwork(w) {
   try {
     const d = await MUSEUMS[w.source].artwork(w.id)
     if (!d) return
-    w.about = d // cached for the compose preview, which reuses this fetch
+    w.about = d // cached for the compose wall, which reuses this fetch
     if (selected !== w) return // another artwork was opened meanwhile
+    if ($('compose').open) renderWall() // compose was quicker than the museum
     $('art-meta').textContent = [d.date, d.medium].filter(Boolean).join(' · ')
     $('art-desc').textContent = d.desc || ''
     for (const t of (d.tags || []).slice(0, 8)) {
@@ -364,11 +377,13 @@ async function openArtwork(w) {
 // open to everyone: sign-in is asked for at Send, once the card is written
 function pick(w) {
   selected = w
-  // like a printed postcard back: the picture is on the front, the back
-  // carries postage and a printed credit line for what's on the front
-  // the printed credit line names the source museum, like a real postcard
-  const front = [w.title, w.artist, MUSEUMS[w.source].label].filter(Boolean).join(', ')
-  $('compose-caption').textContent = `On the front: ${front}`
+  // the wall shows the front: the picture and its credit, as the card
+  // page prints them (the museum's name, like a real postcard's credit)
+  $('preview-img').src = w.img
+  $('preview-img').alt = w.title
+  $('wall-title').textContent = w.title
+  $('wall-artist').textContent = w.artist
+  $('wall-museum').textContent = MUSEUMS[w.source].name
   $('compose-error').textContent = ''
   // remembered per signed-in account, not per browser: two accounts (or
   // two people) sharing a device must never inherit each other's name
@@ -383,16 +398,41 @@ function pick(w) {
     $('message').value ||= `Dear ${replyCtx.to},\n\n`
   }
   renderRecipientChips()
-  refreshStylePicker()
   $('compose-form').hidden = false
-  $('compose-preview').hidden = true
   $('compose-done').hidden = true
   $('compose').showModal()
+  refreshStylePicker() // after showModal: it focuses the textarea
+}
+
+// The wall beside the postcard back: the recipient's card page in
+// miniature, redrawn on every change, so what is sent is what is shown.
+function renderWall() {
+  const f = FONT_STYLES[messageFont]
+  const text = $('preview-text')
+  text.textContent = $('message').value
+  text.style.fontFamily = f.family
+  text.style.fontStyle = f.italic ? 'italic' : 'normal'
+  text.style.color = COLOR_HEX[messageColor]
+  $('preview-from').textContent = $('sender').value
+  fillPreviewAbout()
+  const name = replyCtx ? replyCtx.to : $('recipient-name').value.trim()
+  $('wall-label').textContent = `What ${name || 'they'} will see`
+  // who and when in words, beside the button that commits to it
+  const email = $('recipient').value.trim()
+  const to = replyCtx ? replyCtx.to : [name, email && `<${email}>`].filter(Boolean).join(' ') || 'them'
+  const later = $('deliver-later').checked && $('deliver-at').value
+  const when = later
+    ? `on ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    : 'now'
+  $('send-summary').textContent = `To ${to}, delivered ${when}.`
+  if (!$('compose-send').disabled) $('compose-send').textContent = later ? 'Schedule card' : 'Send card'
 }
 
 // the textarea sits on light paper, so only the font changes there; the
-// actual colour only makes sense against the card's dark wall (preview + card)
+// actual colour only makes sense against the card's dark wall (the live
+// wall beside it, and the card)
 function refreshStylePicker() {
+  renderWall()
   // aria-pressed alongside the class: a red ring is not a state a screen
   // reader can read, and there is no other cue for which style is chosen
   const mark = (b, on) => {
@@ -429,35 +469,10 @@ function renderRecipientChips() {
       $('message').value = `Dear ${r.name},\n\n`
       $('message').focus()
       $('message').setSelectionRange($('message').value.length, $('message').value.length)
+      renderWall() // set in code, so no input event fires
     })
     box.append(b)
   }
-}
-
-// what the recipient will receive: whoever sends a gift should see it first
-function showPreview(e) {
-  e.preventDefault()
-  if (!$('compose-form').reportValidity()) return
-  if ($('deliver-later').checked && !$('deliver-at').value) {
-    $('compose-error').textContent = 'Pick a delivery date, or untick "Send later".'
-    return
-  }
-  $('preview-img').src = selected.img
-  $('preview-img').alt = selected.title
-  $('preview-text').textContent = $('message').value
-  const chosenFont = FONT_STYLES[messageFont]
-  $('preview-text').style.fontFamily = chosenFont.family
-  $('preview-text').style.fontStyle = chosenFont.italic ? 'italic' : 'normal'
-  $('preview-text').style.color = COLOR_HEX[messageColor]
-  $('preview-from').textContent = $('sender').value
-  const to = replyCtx ? replyCtx.to : `${$('recipient-name').value} <${$('recipient').value}>`
-  $('preview-note').textContent = $('deliver-later').checked
-    ? `To ${to}, delivered ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
-    : `To ${to}, delivered now`
-  fillPreviewAbout()
-  $('preview-error').textContent = ''
-  $('compose-form').hidden = true
-  $('compose-preview').hidden = false
 }
 
 // Mirrors what the server will attach to the card: reuses the details
@@ -479,8 +494,8 @@ function fillPreviewAbout() {
 
 async function sendCard() {
   if (!me.email) return signInToSend()
-  const btn = $('preview-send')
-  const err = $('preview-error')
+  const btn = $('compose-send')
+  const err = $('compose-error')
   err.textContent = ''
   btn.disabled = true
   btn.textContent = 'Sending…'
@@ -551,7 +566,7 @@ async function sendCard() {
         '. You can also share the link yourself:',
       )
     }
-    $('compose-preview').hidden = true
+    $('compose-form').hidden = true
     $('compose-done').hidden = false
     $('done-link').href = link
     $('done-link').textContent = link
@@ -561,7 +576,7 @@ async function sendCard() {
     $('deliver-at').hidden = true
   } finally {
     btn.disabled = false
-    btn.textContent = 'Send card'
+    renderWall() // also restores the button's label
   }
 }
 
@@ -617,7 +632,10 @@ function restoreDraft(d) {
   $('deliver-at').value = d.deliverAt
   $('deliver-at').hidden = !d.deliverAt
   // the museum notes feed the preview; refetched rather than stored
-  MUSEUMS[d.work.source].artwork(d.work.id).then(a => (d.work.about = a)).catch(() => {})
+  MUSEUMS[d.work.source].artwork(d.work.id).then(a => {
+    d.work.about = a
+    if (selected === d.work) renderWall()
+  }).catch(() => {})
   pick(d.work)
 }
 

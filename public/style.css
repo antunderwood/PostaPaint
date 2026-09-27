@@ -30,7 +30,7 @@
 /* the postcard and its stamp are paper objects: pinned light in both
    schemes, so their text must not follow the flipping tokens */
 .postcard { color: #1b1b16; }
-.postcard .field-label, .postcard .compose-caption { color: #6e6a60; }
+.postcard .field-label, .postcard .send-summary { color: #6e6a60; }
 .postcard input, .postcard textarea { color: #1b1b16; border-bottom-color: #ddd9cd; }
 
 * { box-sizing: border-box; }
@@ -373,17 +373,67 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 }
 .dialog-close:hover { color: var(--red); border-color: var(--red); }
 
-/* compose = the back of a postcard */
+/* compose = the back of a postcard, written beside the wall that shows
+   the front: the card page in miniature, live. One screen, no preview
+   step: what is on the wall is what gets sent. */
 
-.postcard {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 0;
-  background: var(--mat);
+#compose { width: min(1040px, calc(100vw - 32px)); }
+
+.compose { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+
+.compose-wall { background: var(--wall); color: var(--wall-text); }
+/* stays in view while the back is filled in and the dialog scrolls */
+.wall-inner {
+  position: sticky;
+  top: 0;
+  padding: clamp(20px, 3vw, 36px);
+  text-align: center;
 }
+.wall-label {
+  margin: 0 0 16px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: rgba(242, 239, 228, 0.75);
+  overflow-wrap: anywhere; /* a long recipient name, at large text */
+}
+.compose-wall img {
+  max-width: 100%;
+  max-height: min(46vh, 440px);
+  padding: 10px;
+  background: var(--mat);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+/* the card page's credit line, smaller */
+.wall-caption { margin: 14px 0 0; font-size: 0.78rem; color: rgba(242, 239, 228, 0.75); }
+.wall-caption cite { display: block; font-family: var(--serif-text); font-style: italic; font-size: 0.95rem; color: var(--wall-text); }
+.wall-caption span { display: block; }
+.preview-text {
+  font-family: var(--serif-text);
+  font-style: italic;
+  font-size: 1.2rem;
+  line-height: 1.6;
+  margin: 22px 0 0;
+  overflow-wrap: break-word;
+  white-space: pre-line; /* the card page turns newlines into <br> */
+}
+/* 0.55 alpha clears AA on the wall (5.5:1) */
+.preview-text:empty::before { content: 'Your note appears here, as they will see it.'; color: rgba(242, 239, 228, 0.55); font-family: var(--serif-text); font-style: italic; }
+/* a signature, not signage: sentence case, the way a card is signed */
+.preview-from { letter-spacing: 0.02em; font-size: 0.85rem; margin: 12px 0 0; color: rgba(242, 239, 228, 0.8); }
+
+/* the back runs as one column in the dialog's right half: message, then
+   the address below its divider, postage on top of the address */
+.postcard { background: var(--mat); }
 
 .postcard-left, .postcard-right { padding: clamp(20px, 4vw, 36px); display: flex; flex-direction: column; }
-.postcard-right { border-left: 1px solid var(--hairline); }
+.postcard-right { border-top: 1px solid #ddd9cd; }
+
+@media (max-width: 760px) {
+  .compose { grid-template-columns: minmax(0, 1fr); }
+  .wall-inner { position: static; }
+  .compose-wall img { max-height: 36vh; }
+}
 
 .field-label { color: var(--stone); margin: 18px 0 6px; }
 .postcard-left .field-label:first-child, .postcard-right .field-label { margin-top: 18px; }
@@ -402,8 +452,6 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 /* real postage in the corner; the image carries its own perforated edge */
 .stamp { margin: 0 0 4px auto; width: 96px; }
 .stamp img { display: block; width: 100%; transform: rotate(2.5deg); }
-
-.compose-caption { font-size: 0.8rem; color: var(--stone); margin: 6px 0 0; }
 
 .send {
   margin-top: 26px;
@@ -429,8 +477,15 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .style-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .style-row { display: flex; gap: 8px; flex-wrap: wrap; }
 /* the four fonts as a 2x2 block: they never fit one row in the postcard's
-   left column, and wrapping 3 + 1 read as an accident rather than a set */
-#font-picker { display: grid; grid-template-columns: 1fr 1fr; }
+   left column, and wrapping 3 + 1 read as an accident rather than a set.
+   Tracks at least half the row (so never three) with an em floor, not
+   bare 1fr: 1fr cannot shrink below a pill's longest word, so at large
+   text two columns overran a phone's dialog; the block drops to one
+   column instead. */
+#font-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7.5em, calc((100% - 8px) / 2))), 1fr));
+}
 .style-font {
   border: 1px solid light-dark(#e5e2da, #4a463c);
   border-radius: 999px;
@@ -458,42 +513,10 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .style-color.selected { border-color: var(--red); }
 .deliver-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .deliver-label input { accent-color: var(--red); }
-#deliver-at { color-scheme: light; }
+#deliver-at { color-scheme: light; max-width: 100%; }
 
-/* compose runs wider once the preview is showing: the artwork, exactly
-   as the recipient will see it, deserves more than a thumbnail */
-#compose:has(.compose-preview:not([hidden])) { width: min(980px, calc(100vw - 32px)); }
-
-/* preview: the recipient's gallery wall in miniature */
-.compose-preview { display: grid; grid-template-columns: 1.6fr 1fr; }
-/* explicit display beats the hidden attribute's UA style: restore it */
-.compose-preview[hidden] { display: none; }
-.preview-wall {
-  background: var(--wall);
-  padding: clamp(20px, 3vw, 36px);
-  text-align: center;
-  color: var(--wall-text);
-}
-.preview-wall img {
-  max-width: 100%;
-  max-height: min(62vh, 560px);
-  padding: 10px;
-  background: var(--mat);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-}
-.preview-text {
-  font-family: var(--serif-text);
-  font-style: italic;
-  font-size: 1.05rem;
-  line-height: 1.6;
-  margin: 18px 0 0;
-  overflow-wrap: break-word;
-}
-/* a signature, not signage: sentence case, the way a card is signed */
-.preview-from { letter-spacing: 0.02em; font-size: 0.85rem; margin: 12px 0 0; color: rgba(242, 239, 228, 0.8); }
-.preview-actions { padding: clamp(20px, 4vw, 36px); display: flex; flex-direction: column; align-items: flex-start; gap: 14px; background: var(--paper); }
-.preview-note { margin: 0; color: var(--stone); font-size: 0.9rem; }
-.preview-actions .send { margin-top: 0; }
+.send-summary { margin: 24px 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.send-summary + .send { margin-top: 12px; }
 
 /* a small secondary control, so it wears the same pill as .chip and #kind */
 .row-action {
@@ -510,16 +533,11 @@ dialog::backdrop { background: rgba(27, 27, 22, 0.55); }
 .history-actions { display: flex; gap: 8px; margin-top: 8px; }
 .inline-form { display: inline; }
 
-@media (max-width: 640px) {
-  .compose-preview { grid-template-columns: 1fr; }
-  .preview-wall img { max-height: 46vh; }
-}
-
 .compose-done, .login-panel { padding: clamp(24px, 5vw, 44px); }
 .compose-done h2, .login-panel h2 { font-family: var(--serif); font-weight: 400; margin: 0 0 10px; font-size: 1.7rem; }
 .done-link-row { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; word-break: break-all; }
-#copy-link { text-decoration: underline; text-underline-offset: 3px; }
-#copy-link:hover { color: var(--red); }
+#copy-link, #share-link { text-decoration: underline; text-underline-offset: 3px; }
+#copy-link:hover, #share-link:hover { color: var(--red); }
 
 .login-panel p { color: var(--stone); }
 .login-panel form { display: flex; flex-direction: column; }
@@ -634,8 +652,7 @@ html.revealing::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; 
 
 /* optional museum notes: collapsed by default, quiet when open */
 .card-about { margin: 14px auto 0; max-width: 52ch; }
-.card-about summary,
-.card-about .about-label {
+.card-about summary {
   display: inline-block;
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -1005,8 +1022,6 @@ a.send { text-decoration: none; }
 /* ---------- small screens / motion ---------- */
 
 @media (max-width: 640px) {
-  .postcard { grid-template-columns: 1fr; }
-  .postcard-right { border-left: none; border-top: 1px solid var(--hairline); }
   .site-header nav .me { display: none; }
   /* history rows: status badges get their own row so titles keep space */
   .history-item { flex-wrap: wrap; }
