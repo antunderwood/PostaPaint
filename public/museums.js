@@ -26,6 +26,9 @@
 // prefetches the next batch before the visitor reaches the bottom.
 export const BATCH = 8
 
+// Ids fetched per Met search tier (see the Met adapter's search).
+const MET_ID_CAP = 200
+
 const stripTags = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const clip = (s, n = 600) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
 
@@ -203,7 +206,11 @@ export const MUSEUMS = {
       if (s.done) return []
       const base = 'https://collectionapi.metmuseum.org/public/collection/v1'
       if (!s.ids) {
-        // The Met returns the full id list up front; we page through it.
+        // One id list up front per query, paged through locally. The old
+        // /v1/search (every matching id in one response) was retired on
+        // 2026-10-01 and now answers 410; /v1.1/search pages by
+        // offset/limit (at most 500), so each tier asks for its first
+        // ID_CAP ids, which is far more than anyone scrolls through.
         // Three scoped searches, most specific first: tags (pictures OF
         // the query), title, then artistOrCulture (catches "japan",
         // "egyptian", artist names). Plain q (full-text: descriptions,
@@ -214,7 +221,7 @@ export const MUSEUMS = {
         const enc = encodeURIComponent(q)
         const lists = await Promise.all(
           ['tags=true', 'title=true', 'artistOrCulture=true', 'hasImages=true'].map(flag =>
-            fetch(`${base}/search?${flag}&q=${enc}`)
+            fetch(`${base}.1/search?${flag}&q=${enc}&limit=${MET_ID_CAP}&offset=0`)
               .then(r => r.json())
               .then(j => j.objectIDs || [])
               .catch(() => []),

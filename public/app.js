@@ -245,6 +245,15 @@ async function search(q) {
   await loadMore(true)
 }
 
+const SEARCH_TIMEOUT = 8000
+const withTimeout = (p, ms) => {
+  let t
+  return Promise.race([
+    p,
+    new Promise((_, reject) => (t = setTimeout(() => reject(new Error('timeout')), ms))),
+  ]).finally(() => clearTimeout(t))
+}
+
 const exhausted = () => Object.values(state.m).every(s => s.done)
 
 async function loadMore(first) {
@@ -256,10 +265,16 @@ async function loadMore(first) {
   try {
     const kindKey = $('kind').value === 'all' ? null : $('kind').value
     // null marks a museum that failed, so an unreachable network is not
-    // reported back as "nothing found for your search"
+    // reported back as "nothing found for your search". The wall waits
+    // for every museum, so one that hangs (SMK has taken 40s to fail)
+    // would hold up all the others: each gets SEARCH_TIMEOUT, and one
+    // that fails or times out sits out the rest of this search.
     const lists = await Promise.all(
       Object.entries(state.m).map(([src, s]) =>
-        MUSEUMS[src].search(state.q, kindKey, s).catch(() => null),
+        withTimeout(MUSEUMS[src].search(state.q, kindKey, s), SEARCH_TIMEOUT).catch(() => {
+          s.done = true
+          return null
+        }),
       ),
     )
     if (seq !== searchSeq) return
