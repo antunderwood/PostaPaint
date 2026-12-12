@@ -246,6 +246,7 @@ async function search(q) {
 }
 
 const SEARCH_TIMEOUT = 8000
+const WALL_WAIT = 2500
 const withTimeout = (p, ms) => {
   let t
   return Promise.race([
@@ -265,32 +266,50 @@ async function loadMore(first) {
   try {
     const kindKey = $('kind').value === 'all' ? null : $('kind').value
     // null marks a museum that failed, so an unreachable network is not
-    // reported back as "nothing found for your search". The wall waits
-    // for every museum, so one that hangs (SMK has taken 40s to fail)
-    // would hold up all the others: each gets SEARCH_TIMEOUT, and one
-    // that fails or times out sits out the rest of this search.
-    const lists = await Promise.all(
-      Object.entries(state.m).map(([src, s]) =>
-        withTimeout(MUSEUMS[src].search(state.q, kindKey, s), SEARCH_TIMEOUT).catch(() => {
+    // reported back as "nothing found for your search". One that hangs
+    // (SMK has taken 40s to fail) must not hold up the others: each gets
+    // SEARCH_TIMEOUT, and one that fails or times out sits out the rest
+    // of this search. The wall draws what has arrived after WALL_WAIT and
+    // appends any later museum's works as they land.
+    const lists = Object.entries(state.m).map(([src, s]) => {
+      const entry = { list: undefined }
+      entry.p = withTimeout(MUSEUMS[src].search(state.q, kindKey, s), SEARCH_TIMEOUT)
+        .catch(() => {
           s.done = true
           return null
-        }),
-      ),
-    )
+        })
+        .then(l => (entry.list = l))
+      return entry
+    })
+    const all = Promise.all(lists.map(e => e.p))
+    await Promise.race([all, new Promise(r => setTimeout(r, WALL_WAIT))])
     if (seq !== searchSeq) return
     placeholders.forEach(p => p.remove())
-    const allFailed = lists.every(l => l === null)
-    const works = interleave(lists.map(l => l || [])).filter(w => {
-      const k = `${w.source}:${w.id}`
-      if (state.seen.has(k) || state.seen.has(w.img)) return false
-      state.seen.add(k)
-      state.seen.add(w.img)
-      return true
-    })
     if (first) $('grid').replaceChildren()
-    if (first && works.length) dressHeroCard(works)
-    works.forEach((w, i) => $('grid').append(workCard(w, i)))
-    state.shown += works.length
+    const draw = arrived => {
+      const works = interleave(arrived.map(l => l || [])).filter(w => {
+        const k = `${w.source}:${w.id}`
+        if (state.seen.has(k) || state.seen.has(w.img)) return false
+        state.seen.add(k)
+        state.seen.add(w.img)
+        return true
+      })
+      if (first && !state.shown && works.length) dressHeroCard(works)
+      works.forEach((w, i) => $('grid').append(workCard(w, i)))
+      state.shown += works.length
+    }
+    const ready = lists.filter(e => e.list !== undefined)
+    draw(ready.map(e => e.list))
+    if (ready.length < lists.length) {
+      if (!state.shown) $('status').textContent = 'Searching the collections…'
+      await Promise.all(
+        lists
+          .filter(e => e.list === undefined)
+          .map(e => e.p.then(l => seq === searchSeq && draw([l]))),
+      )
+      if (seq !== searchSeq) return
+    }
+    const allFailed = lists.every(e => e.list === null)
     $('status').textContent = state.shown
       ? ''
       : allFailed
