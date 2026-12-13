@@ -1124,3 +1124,27 @@ a.send { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- several recipients and sets ---------- */
+.chip.selected { border-color: var(--red); border-width: 2px; color: #1b1b16; padding: 7px 13px; }
+#set-chips.chips { margin: 0 0 8px; }
+.set-wrap { display: inline-flex; align-items: center; flex-shrink: 0; gap: 2px; }
+.set-chip { font-weight: 600; }
+.set-del { color: #6e6a60; font-size: 0.8rem; padding: 6px 6px; min-width: 28px; }
+.set-del:hover, .set-del[data-armed] { color: var(--red); }
+.recipient-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.recipient-list li { display: flex; align-items: baseline; gap: 8px; font-size: 0.9rem; border-bottom: 1px dashed #ddd9cd; padding: 2px 0; }
+.recipient-list .rl-name { font-weight: 600; }
+.recipient-list .rl-email { color: #6e6a60; overflow-wrap: anywhere; flex: 1; }
+.recipient-list button { color: #6e6a60; padding: 0 6px; min-width: 28px; min-height: 28px; }
+.recipient-list button:hover { color: var(--red); }
+.add-recipient { align-self: flex-start; margin-top: 10px; font-size: 0.85rem; color: #6e6a60; text-decoration: underline; text-underline-offset: 3px; }
+.add-recipient:hover { color: var(--red); }
+.save-set { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-top: 12px; }
+.save-set input { flex: 1; min-width: 10em; }
+.save-set button { font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; color: #1b1b16; }
+.save-set button:hover { color: var(--red); }
+.done-links { margin: 0 0 16px; padding-left: 1.2em; word-break: break-all; }
+.done-links li { margin: 4px 0; }
+/* display: flex above would otherwise beat the hidden attribute */
+.chips[hidden], .recipient-list[hidden], .save-set[hidden], .done-link-row[hidden], .done-links[hidden] { display: none; }

@@ -6,6 +6,7 @@ Send e-cards of public-domain artworks from The Metropolitan Museum of Art, the 
 
 - Browse and search happen in the browser, straight against the museum APIs (both are CORS-open and keyless).
 - Sending requires signing in with an email magic link, no passwords.
+- A card can go to several people at once: pick previous recipients (one or many), type new ones, or choose a saved set ("Family", "Book club"). Each person gets their own card and link, and `{name}` in the message becomes their name.
 - Senders preview the exact card before it goes, and can schedule delivery up to a year ahead ("Send later"); a 15-minute cron dispatches due cards.
 - The recipient gets a short email with a link to a hosted card page; the message never goes in the email body.
 - "Viewed" is tracked by the first human view of the card page (no tracking pixel); delivery status arrives via Resend webhooks. Failed or bounced cards can be resent from Your cards; scheduled ones can be cancelled.
@@ -18,7 +19,7 @@ npm install --ignore-scripts
 cp .dev.vars.example .dev.vars
 npx wrangler d1 execute postapaint --local --file schema.sql
 npm run dev
-npm test         # session cookie + webhook signature + escaping tests
+npm test         # session cookie, webhook signature, escaping and recipient-list tests
 ```
 
 Secrets live in `.dev.vars` (gitignored). The Turnstile test keypair always passes locally.

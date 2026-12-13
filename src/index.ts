@@ -9,6 +9,7 @@ import {
 } from './auth'
 import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, confirmLoginPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 import { MUSEUMS } from '../public/museums.js'
+import { MAX_MESSAGE, MAX_SETS, Recipient, isEmail, normaliseRecipients, normaliseSetName, personalise } from './recipients'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
 const USER_DAILY = 10
@@ -31,8 +32,6 @@ const json = (data: unknown, status = 200) =>
 
 // every third-party call gets a deadline so a hung API cannot hang us
 const TIMEOUT = () => AbortSignal.timeout(8000)
-
-const isEmail = (s: string) => s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
 
 async function readJson<T>(req: Request): Promise<T | null> {
   try {
@@ -328,13 +327,65 @@ async function me(req: Request, env: Env): Promise<Response> {
 
 async function recipients(req: Request, env: Env): Promise<Response> {
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
-  if (!uid) return json({ recipients: [] })
-  const { results } = await env.DB.prepare(
-    `SELECT name, email FROM recipients WHERE user_id = ?1 ORDER BY last_used_at DESC LIMIT 20`,
-  )
-    .bind(uid)
-    .all<{ name: string; email: string }>()
-  return json({ recipients: results })
+  if (!uid) return json({ recipients: [], sets: [] })
+  const [people, sets, members] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT name, email FROM recipients WHERE user_id = ?1 ORDER BY last_used_at DESC LIMIT 20`,
+    ).bind(uid),
+    env.DB.prepare(`SELECT id, name FROM recipient_sets WHERE user_id = ?1 ORDER BY name COLLATE NOCASE`).bind(uid),
+    env.DB.prepare(
+      `SELECT m.set_id, m.name, m.email FROM recipient_set_members m
+       JOIN recipient_sets s ON s.id = m.set_id WHERE s.user_id = ?1 ORDER BY m.name COLLATE NOCASE`,
+    ).bind(uid),
+  ])
+  const bySet = new Map<string, Recipient[]>()
+  for (const m of members.results as { set_id: string; name: string; email: string }[]) {
+    if (!bySet.has(m.set_id)) bySet.set(m.set_id, [])
+    bySet.get(m.set_id)!.push({ name: m.name, email: m.email })
+  }
+  return json({
+    recipients: people.results,
+    sets: (sets.results as { id: string; name: string }[]).map(s => ({ ...s, members: bySet.get(s.id) ?? [] })),
+  })
+}
+
+// Create a set, or replace the members of the set with that name.
+async function saveSet(req: Request, env: Env): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in first.' }, 401)
+  const body = await readJson<{ name?: string; members?: unknown }>(req)
+  const name = normaliseSetName(body?.name)
+  if (typeof name !== 'string') return json(name, 400)
+  const members = normaliseRecipients(body?.members)
+  if (!Array.isArray(members)) return json(members, 400)
+  if (members.length < 2) return json({ error: 'A set needs at least two people.' }, 400)
+  const existing = await env.DB.prepare(`SELECT id FROM recipient_sets WHERE user_id = ?1 AND name = ?2`)
+    .bind(uid, name)
+    .first<{ id: string }>()
+  if (!existing && (await count(env.DB, `SELECT count(*) n FROM recipient_sets WHERE user_id = ?1`, uid)) >= MAX_SETS)
+    return json({ error: `You can keep up to ${MAX_SETS} sets. Delete one first.` }, 400)
+  const id = existing?.id ?? crypto.randomUUID()
+  await env.DB.batch([
+    ...(existing ? [] : [env.DB.prepare(`INSERT INTO recipient_sets (id, user_id, name) VALUES (?1, ?2, ?3)`).bind(id, uid, name)]),
+    env.DB.prepare(`DELETE FROM recipient_set_members WHERE set_id = ?1`).bind(id),
+    ...members.map(m =>
+      env.DB.prepare(`INSERT INTO recipient_set_members (set_id, email, name) VALUES (?1, ?2, ?3)`).bind(id, m.email, m.name),
+    ),
+  ])
+  return json({ set: { id, name, members } })
+}
+
+async function deleteSet(req: Request, env: Env, id: string): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in first.' }, 401)
+  const owned = await env.DB.prepare(`SELECT id FROM recipient_sets WHERE id = ?1 AND user_id = ?2`).bind(id, uid).first()
+  if (!owned) return json({ error: 'Set not found.' }, 404)
+  // members first: no reliance on foreign-key cascades being switched on
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM recipient_set_members WHERE set_id = ?1`).bind(id),
+    env.DB.prepare(`DELETE FROM recipient_sets WHERE id = ?1`).bind(id),
+  ])
+  return json({ ok: true })
 }
 
 // Send the email for an existing card row and record the outcome.
@@ -373,6 +424,8 @@ function parseDeliverAt(iso: string): string | { error: string } {
   return d.toISOString().slice(0, 19).replace('T', ' ')
 }
 
+// One card row per recipient: each person gets their own link, their own
+// delivery status, and their own name wherever the message says {name}.
 async function createCard(req: Request, env: Env, origin: string): Promise<Response> {
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
   if (!uid) return json({ error: 'Sign in to send cards.' }, 401)
@@ -381,6 +434,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     artworkId?: string
     senderName?: string
     message?: string
+    recipients?: unknown
     recipientName?: string
     recipientEmail?: string
     deliverAt?: string
@@ -393,8 +447,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   const artworkId = String(body?.artworkId ?? '')
   const senderName = (body?.senderName ?? '').trim()
   const message = (body?.message ?? '').trim()
-  let recipientName = (body?.recipientName ?? '').trim()
-  let recipientEmail = (body?.recipientEmail ?? '').trim().toLowerCase()
+  let to: Recipient[]
   // "Send a card back": the client names only the original card; the
   // recipient is resolved here so the sender's email never reaches the
   // replier's browser.
@@ -406,8 +459,14 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
       .bind(replyTo)
       .first<{ sender_name: string; email: string }>()
     if (!orig) return json({ error: 'The card you are replying to no longer exists.' }, 400)
-    recipientName = orig.sender_name
-    recipientEmail = orig.email
+    to = [{ name: orig.sender_name, email: orig.email }]
+  } else {
+    // a list, or the older single name + email pair
+    const parsed = normaliseRecipients(
+      body?.recipients ?? [{ name: body?.recipientName, email: body?.recipientEmail }],
+    )
+    if (!Array.isArray(parsed)) return json(parsed, 400)
+    to = parsed
   }
   const messageFont = FONT_KEYS.includes(body?.messageFont ?? '') ? body!.messageFont! : 'serif'
   const messageColor = COLOR_KEYS.includes(body?.messageColor ?? '') ? body!.messageColor! : 'ivory'
@@ -416,11 +475,10 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   if (!/^[\w.-]{1,40}$/.test(artworkId)) return json({ error: 'Invalid artwork id.' }, 400)
   if (!senderName || senderName.length > 100)
     return json({ error: 'Your name is required (100 characters max).' }, 400)
-  if (!message || message.length > 1000)
+  if (!message || message.length > MAX_MESSAGE)
     return json({ error: 'A message is required (1,000 characters max).' }, 400)
-  if (!recipientName || recipientName.length > 100)
-    return json({ error: "The recipient's name is required (100 characters max)." }, 400)
-  if (!isEmail(recipientEmail)) return json({ error: 'Enter a valid recipient email address.' }, 400)
+  if (to.some(r => personalise(message, r.name).length > MAX_MESSAGE))
+    return json({ error: 'With the names filled in, the message runs past 1,000 characters.' }, 400)
   let deliverAt: string | null = null
   if (body?.deliverAt) {
     const parsed = parseDeliverAt(body.deliverAt)
@@ -428,63 +486,99 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     deliverAt = parsed
   }
 
-  if (
-    (await count(
-      env.DB,
-      `SELECT count(*) n FROM cards WHERE user_id = ?1 AND created_at > date('now')`,
-      uid,
-    )) >= USER_DAILY
+  // limits are checked for the whole batch up front: half a batch going
+  // out and half refused would be worse than a clear "no" before sending
+  const sentToday = await count(
+    env.DB,
+    `SELECT count(*) n FROM cards WHERE user_id = ?1 AND created_at > date('now')`,
+    uid,
   )
-    return json({ error: `You have reached your ${USER_DAILY} cards for today.` }, 429)
-  if (
-    (await count(
-      env.DB,
-      `SELECT count(*) n FROM cards WHERE recipient_email = ?1 AND created_at > date('now')`,
-      recipientEmail,
-    )) >= RECIPIENT_DAILY
-  )
-    return json({ error: 'That recipient has already received several cards today.' }, 429)
+  if (sentToday + to.length > USER_DAILY) {
+    const left = Math.max(0, USER_DAILY - sentToday)
+    return json(
+      {
+        error: left
+          ? `That is ${to.length} cards, and you have ${left} of your ${USER_DAILY} left today.`
+          : `You have reached your ${USER_DAILY} cards for today.`,
+      },
+      429,
+    )
+  }
+  for (const r of to)
+    if (
+      (await count(
+        env.DB,
+        `SELECT count(*) n FROM cards WHERE recipient_email = ?1 AND created_at > date('now')`,
+        r.email,
+      )) >= RECIPIENT_DAILY
+    )
+      return json(
+        { error: to.length > 1 ? `${r.name} has already received several cards today.` : 'That recipient has already received several cards today.' },
+        429,
+      )
   // scheduled cards consume the email budget on their delivery day (the
   // cron dispatcher enforces it), so only immediate sends are checked here
-  if (!deliverAt && (await globalDaily(env.DB)) >= GLOBAL_DAILY)
+  if (!deliverAt && (await globalDaily(env.DB)) + to.length > GLOBAL_DAILY)
     return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
 
   const artwork = await fetchArtwork(source, artworkId)
   if (!artwork) return json({ error: 'Artwork not found or not in the public domain.' }, 400)
 
-  const id = crypto.randomUUID()
-  await env.DB.prepare(
-    `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
-                        image_url, sender_name, message, recipient_email, email_status, deliver_at,
-                        artwork_about, message_font, message_color, reply_to_card_id)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
+  const rows = to.map(r => ({ ...r, id: crypto.randomUUID() }))
+  await env.DB.batch(
+    rows.flatMap(r => [
+      env.DB.prepare(
+        `INSERT INTO cards (id, user_id, artwork_source, artwork_id, artwork_title, artwork_artist,
+                            image_url, sender_name, message, recipient_email, email_status, deliver_at,
+                            artwork_about, message_font, message_color, reply_to_card_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
+      ).bind(
+        r.id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
+        senderName, personalise(message, r.name), r.email, deliverAt ? 'scheduled' : 'sent', deliverAt,
+        body?.includeAbout ? artwork.about : null, messageFont, messageColor, replyTo,
+      ),
+      // remembered for one-click reuse in compose; name is refreshed each
+      // send. Not for card-backs: the resolved address must stay out of
+      // the replier's recipient chips, which would expose it.
+      ...(replyTo
+        ? []
+        : [
+            env.DB.prepare(
+              `INSERT INTO recipients (user_id, email, name, last_used_at) VALUES (?1, ?2, ?3, datetime('now'))
+               ON CONFLICT(user_id, email) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at`,
+            ).bind(uid, r.email, r.name),
+          ]),
+    ]),
   )
-    .bind(
-      id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
-      senderName, message, recipientEmail, deliverAt ? 'scheduled' : 'sent', deliverAt,
-      body?.includeAbout ? artwork.about : null, messageFont, messageColor, replyTo,
-    )
-    .run()
-  // remembered for one-click reuse in compose; name is refreshed each send.
-  // Not for card-backs: the resolved address must stay out of the replier's
-  // recipient chips, which would expose it.
-  if (!replyTo)
-    await env.DB.prepare(
-      `INSERT INTO recipients (user_id, email, name, last_used_at) VALUES (?1, ?2, ?3, datetime('now'))
-       ON CONFLICT(user_id, email) DO UPDATE SET name = excluded.name, last_used_at = excluded.last_used_at`,
-    )
-      .bind(uid, recipientEmail, recipientName)
-      .run()
 
-  if (deliverAt) return json({ id, scheduled: true, deliverAt })
+  // card-backs never echo the resolved address to the replier's browser
+  const out = (r: (typeof rows)[number], extra: { failed?: boolean } = {}) => ({
+    id: r.id,
+    name: r.name,
+    ...(replyTo ? {} : { email: r.email }),
+    ...extra,
+  })
+  if (deliverAt) return json({ id: rows[0].id, scheduled: true, deliverAt, cards: rows.map(r => out(r)) })
 
-  const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(id).first<CardRow>()
-  if (!(await dispatchCard(env, card!, origin)))
+  const cards = []
+  for (const r of rows) {
+    const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(r.id).first<CardRow>()
+    cards.push(out(r, (await dispatchCard(env, card!, origin)) ? {} : { failed: true }))
+  }
+  const failed = cards.filter(c => c.failed).length
+  if (failed === cards.length)
     return json(
-      { id, error: 'The card was created but the email could not be sent. You can retry from Your cards, or share the link yourself.' },
+      {
+        id: rows[0].id,
+        cards,
+        error:
+          cards.length > 1
+            ? 'The cards were created but the emails could not be sent. You can retry from Your cards, or share the links yourself.'
+            : 'The card was created but the email could not be sent. You can retry from Your cards, or share the link yourself.',
+      },
       502,
     )
-  return json({ id })
+  return json({ id: rows[0].id, cards })
 }
 
 async function resendCard(req: Request, env: Env, id: string, origin: string): Promise<Response> {
@@ -660,6 +754,9 @@ export default {
         })
       if (p === '/api/me') return await me(req, env)
       if (p === '/api/recipients') return await recipients(req, env)
+      if (p === '/api/sets' && req.method === 'POST') return await saveSet(req, env)
+      const set = p.match(/^\/api\/sets\/([0-9a-f-]{36})$/)
+      if (set && req.method === 'DELETE') return await deleteSet(req, env, set[1])
       if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
       const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel|reply)$/)
       if (action && req.method === 'POST')
