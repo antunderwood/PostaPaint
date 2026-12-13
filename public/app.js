@@ -19,6 +19,9 @@ const TERMS = ['flowers', 'the sea', 'portrait', 'paris', 'dogs', 'cats', 'moonl
 
 let me = { email: null, sitekey: '' }
 let recipients = [] // previously sent-to {name, email}, for one-click reuse in compose
+let sets = [] // the user's named groups {id, name, members: [{name, email}]}
+let chosen = [] // who this card goes to, beyond whoever is typed in the fields
+let autoGreeting = '' // the "Dear …," we wrote, so we may rewrite it but never theirs
 
 // "Send a card back": /?reply=<cardId>&to=<senderName>. The name is
 // display-only; the server resolves the real address from the card id,
@@ -75,7 +78,11 @@ for (const key in FONT_STYLES) {
 async function init() {
   try {
     me = await (await fetch('/api/me')).json()
-    if (me.email) recipients = (await (await fetch('/api/recipients')).json()).recipients || []
+    if (me.email) {
+      const r = await (await fetch('/api/recipients')).json()
+      recipients = r.recipients || []
+      sets = r.sets || []
+    }
   } catch {
     // the app still browses without a session; sending will prompt sign-in
     $('status').textContent = 'Could not reach the server. You can still browse. Reload the page to sign in.'
@@ -111,6 +118,7 @@ async function init() {
   })
   $('compose-form').addEventListener('submit', e => {
     e.preventDefault()
+    syncRequired()
     if (!$('compose-form').reportValidity()) return
     if ($('deliver-later').checked && !$('deliver-at').value) {
       $('compose-error').textContent = 'Pick a delivery date, or untick "Send later".'
@@ -121,6 +129,16 @@ async function init() {
   // every keystroke and toggle redraws the wall: one listener for the lot
   $('compose-form').addEventListener('input', renderWall)
   $('compose-form').addEventListener('change', renderWall)
+  $('recipient-name').addEventListener('input', syncRequired)
+  $('recipient').addEventListener('input', syncRequired)
+  $('add-recipient').addEventListener('click', addTyped)
+  $('save-set-btn').addEventListener('click', saveSet)
+  $('set-name').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault() // not a card send
+      saveSet()
+    }
+  })
   $('message').addEventListener('input', () => {
     const n = $('message').value.length
     $('char-count').textContent = n > 800 ? `${n}/1000` : ''
@@ -477,12 +495,13 @@ function pick(w) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
     $('recipient-name').hidden = $('recipient').hidden = $('email-label').hidden = true
+    $('add-recipient').hidden = true
     $('recipient-name').disabled = $('recipient').disabled = true
     $('reply-to-line').hidden = false
     $('reply-to-line').textContent = `${replyCtx.to}, in answer to the card they sent you`
     $('message').value ||= `Dear ${replyCtx.to},\n\n`
   }
-  renderRecipientChips()
+  renderRecipients()
   $('compose-form').hidden = false
   $('compose-done').hidden = true
   $('compose').showModal()
@@ -493,24 +512,36 @@ function pick(w) {
 // miniature, redrawn on every change, so what is sent is what is shown.
 function renderWall() {
   const f = FONT_STYLES[messageFont]
+  const list = replyCtx ? [] : allRecipients()
+  const first = replyCtx ? replyCtx.to : list[0]?.name || $('recipient-name').value.trim()
   const text = $('preview-text')
-  text.textContent = $('message').value
+  // the wall shows the first person's card, name filled in
+  text.textContent = first ? $('message').value.replaceAll('{name}', first) : $('message').value
   text.style.fontFamily = f.family
   text.style.fontStyle = f.italic ? 'italic' : 'normal'
   text.style.color = COLOR_HEX[messageColor]
   $('preview-from').textContent = $('sender').value
   fillPreviewAbout()
-  const name = replyCtx ? replyCtx.to : $('recipient-name').value.trim()
-  $('wall-label').textContent = `What ${name || 'they'} will see`
+  $('wall-label').textContent =
+    list.length > 1 ? `What ${first} will see (each person gets their own card)` : `What ${first || 'they'} will see`
   // who and when in words, beside the button that commits to it
   const email = $('recipient').value.trim()
-  const to = replyCtx ? replyCtx.to : [name, email && `<${email}>`].filter(Boolean).join(' ') || 'them'
+  const name = $('recipient-name').value.trim()
+  const to = replyCtx
+    ? replyCtx.to
+    : list.length > 1
+      ? listNames(list.map(r => r.name))
+      : list.length === 1
+        ? `${list[0].name} <${list[0].email}>`
+        : [name, email && `<${email}>`].filter(Boolean).join(' ') || 'them'
   const later = $('deliver-later').checked && $('deliver-at').value
   const when = later
     ? `on ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : 'now'
   $('send-summary').textContent = `To ${to}, delivered ${when}.`
-  if (!$('compose-send').disabled) $('compose-send').textContent = later ? 'Schedule card' : 'Send card'
+  const cards = list.length > 1 ? `${list.length} cards` : 'card'
+  if (!$('compose-send').disabled) $('compose-send').textContent = later ? `Schedule ${cards}` : `Send ${cards}`
+  $('name-hint').hidden = list.length < 2
 }
 
 // the textarea sits on light paper, so only the font changes there; the
@@ -542,22 +573,180 @@ function refreshStylePicker() {
   msg.setSelectionRange(selectionStart, selectionEnd)
 }
 
-function renderRecipientChips() {
+/* ---------- recipients: pick several, or a whole set ---------- */
+
+const sameEmail = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
+const isChosen = email => chosen.some(c => sameEmail(c.email, email))
+
+// "Ann", "Ann and Bo", "Ann, Bo and Cy", "Ann, Bo and 3 others"
+function listNames(names) {
+  if (names.length <= 1) return names[0] || ''
+  if (names.length > 3) return `${names.slice(0, 2).join(', ')} and ${names.length - 2} others`
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+// everyone this card goes to: the chosen list, plus a fully typed person
+function allRecipients() {
+  const name = $('recipient-name').value.trim()
+  const email = $('recipient').value.trim()
+  const list = [...chosen]
+  if (name && email && !isChosen(email)) list.push({ name, email })
+  return list
+}
+
+// the typed fields are the recipient until someone is chosen; after
+// that they are optional, unless half filled in
+function syncRequired() {
+  const typed = !!($('recipient-name').value.trim() || $('recipient').value.trim())
+  const need = !replyCtx && (chosen.length === 0 || typed)
+  $('recipient-name').required = $('recipient').required = need
+}
+
+// one person: "Dear Ann,"; several: "Dear {name}," filled per card.
+// Only ever replaces an empty message or the greeting we wrote last.
+function syncGreeting() {
+  const list = allRecipients()
+  const want = list.length === 0 ? '' : list.length === 1 ? `Dear ${list[0].name},\n\n` : 'Dear {name},\n\n'
+  const msg = $('message')
+  if (msg.value === '' || msg.value === autoGreeting) {
+    msg.value = want
+    autoGreeting = want
+  }
+}
+
+function setChosen(next) {
+  chosen = next
+  syncGreeting()
+  renderRecipients()
+  renderWall() // set in code, so no input event fires
+}
+
+function addTyped() {
+  const name = $('recipient-name')
+  const email = $('recipient')
+  name.required = email.required = true
+  if (!name.reportValidity() || !email.reportValidity()) return
+  if (!isChosen(email.value)) chosen = [...chosen, { name: name.value.trim(), email: email.value.trim() }]
+  name.value = email.value = ''
+  setChosen(chosen)
+  name.focus()
+}
+
+function renderRecipients() {
+  syncRequired()
+  const off = !!replyCtx
+  const pressed = (b, on) => b.setAttribute('aria-pressed', String(on))
+
+  const setBox = $('set-chips')
+  setBox.replaceChildren()
+  setBox.hidden = off || sets.length === 0
+  for (const st of sets) {
+    const all = st.members.length > 0 && st.members.every(m => isChosen(m.email))
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button',
+      className: 'chip set-chip' + (all ? ' selected' : ''),
+      textContent: `${st.name} (${st.members.length})`,
+      title: st.members.map(m => m.name).join(', '),
+    })
+    pressed(b, all)
+    // a whole set in or out; members already chosen by hand stay put on "in"
+    b.addEventListener('click', () =>
+      setChosen(
+        all
+          ? chosen.filter(c => !st.members.some(m => sameEmail(m.email, c.email)))
+          : [...chosen, ...st.members.filter(m => !isChosen(m.email))],
+      ),
+    )
+    // two clicks to delete, no browser confirm dialog
+    const del = Object.assign(document.createElement('button'), {
+      type: 'button',
+      className: 'set-del',
+      textContent: '×',
+    })
+    del.setAttribute('aria-label', `Delete set ${st.name}`)
+    del.addEventListener('click', async () => {
+      if (!del.dataset.armed) {
+        del.dataset.armed = '1'
+        del.textContent = 'Delete?'
+        return
+      }
+      const res = await fetch(`/api/sets/${st.id}`, { method: 'DELETE' }).catch(() => null)
+      if (!res?.ok) {
+        $('compose-error').textContent = 'Could not delete that set. Try again.'
+        return
+      }
+      sets = sets.filter(x => x.id !== st.id)
+      renderRecipients()
+    })
+    const wrap = Object.assign(document.createElement('span'), { className: 'set-wrap' })
+    wrap.append(b, del)
+    setBox.append(wrap)
+  }
+
   const box = $('recipient-chips')
   box.replaceChildren()
-  box.hidden = recipients.length === 0 || !!replyCtx
+  box.hidden = off || recipients.length === 0
   for (const r of recipients) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: r.name })
+    const on = isChosen(r.email)
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button',
+      className: 'chip' + (on ? ' selected' : ''),
+      textContent: r.name,
+      title: r.email,
+    })
+    pressed(b, on)
     b.addEventListener('click', () => {
-      $('recipient-name').value = r.name
-      $('recipient').value = r.email
-      $('message').value = `Dear ${r.name},\n\n`
-      $('message').focus()
-      $('message').setSelectionRange($('message').value.length, $('message').value.length)
-      renderWall() // set in code, so no input event fires
+      setChosen(on ? chosen.filter(c => !sameEmail(c.email, r.email)) : [...chosen, r])
+      const msg = $('message')
+      msg.focus()
+      msg.setSelectionRange(msg.value.length, msg.value.length)
     })
     box.append(b)
   }
+
+  const ul = $('recipient-list')
+  ul.replaceChildren()
+  ul.hidden = off || chosen.length === 0
+  for (const c of chosen) {
+    const li = document.createElement('li')
+    const x = Object.assign(document.createElement('button'), { type: 'button', textContent: '×' })
+    x.setAttribute('aria-label', `Remove ${c.name}`)
+    x.addEventListener('click', () => setChosen(chosen.filter(o => o !== c)))
+    li.append(
+      Object.assign(document.createElement('span'), { className: 'rl-name', textContent: c.name }),
+      Object.assign(document.createElement('span'), { className: 'rl-email', textContent: c.email }),
+      x,
+    )
+    ul.append(li)
+  }
+  $('add-recipient').hidden = off
+  $('save-set').hidden = off || chosen.length < 2
+  $('save-set-btn').textContent = `Save these ${chosen.length} as a set`
+}
+
+async function saveSet() {
+  const err = $('compose-error')
+  const name = $('set-name').value.trim()
+  err.textContent = ''
+  if (!name) {
+    err.textContent = 'Give the set a name first.'
+    $('set-name').focus()
+    return
+  }
+  const res = await fetch('/api/sets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, members: chosen }),
+  }).catch(() => null)
+  if (res?.status === 401) return signInToSend()
+  const j = res ? await res.json().catch(() => ({})) : {}
+  if (!res?.ok) {
+    err.textContent = j.error || 'Could not save the set. Try again.'
+    return
+  }
+  sets = [...sets.filter(x => x.id !== j.set.id), j.set].sort((a, b) => a.name.localeCompare(b.name))
+  $('set-name').value = ''
+  renderRecipients()
 }
 
 // Mirrors what the server will attach to the card: reuses the details
@@ -594,11 +783,9 @@ async function sendCard() {
       messageFont,
       messageColor,
     }
+    const list = replyCtx ? [] : allRecipients()
     if (replyCtx) body.replyTo = replyCtx.id
-    else {
-      body.recipientName = $('recipient-name').value
-      body.recipientEmail = $('recipient').value
-    }
+    else body.recipients = list
     if ($('deliver-later').checked)
       body.deliverAt = new Date($('deliver-at').value).toISOString()
     const res = await fetch('/api/cards', {
@@ -619,14 +806,15 @@ async function sendCard() {
     store.set(`senderName:${me.email}`, $('sender').value)
     store.del('draft')
     if (!replyCtx) {
-      // the server upserted this recipient regardless of email outcome;
-      // mirror that locally so it shows as a chip without a re-fetch
-      recipients = recipients.filter(r => r.email !== $('recipient').value)
-      recipients.unshift({ name: $('recipient-name').value, email: $('recipient').value })
+      // the server upserted these recipients regardless of email outcome;
+      // mirror that locally so they show as chips without a re-fetch
+      recipients = [...list, ...recipients.filter(r => !list.some(l => sameEmail(l.email, r.email)))].slice(0, 20)
     }
+    const many = list.length > 1
     // in reply mode this browser only ever knows the sender's name
-    const toWhom = replyCtx ? replyCtx.to : $('recipient').value
+    const toWhom = replyCtx ? replyCtx.to : many ? listNames(list.map(r => r.name)) : list[0].email
     const link = `${location.origin}/c/${j.id}`
+    const failed = (j.cards || []).filter(c => c.failed)
     // three honest outcomes: sent, scheduled, or created-but-email-failed
     if (j.scheduled) {
       $('done-heading').textContent = 'Card scheduled'
@@ -638,10 +826,22 @@ async function sendCard() {
         }),
         '. You can cancel from Your cards until then.',
       )
+      if (many) $('done-heading').textContent = `${list.length} cards scheduled`
     } else if (j.error) {
-      $('done-heading').textContent = 'Card created, but the email failed'
+      $('done-heading').textContent = many ? 'Cards created, but the emails failed' : 'Card created, but the email failed'
       $('done-detail').textContent =
-        `We could not email ${toWhom}. Retry from Your cards, or share the link below yourself.`
+        `We could not email ${toWhom}. Retry from Your cards, or share the link${many ? 's' : ''} below yourself.`
+    } else if (many) {
+      $('done-heading').textContent = `${list.length - failed.length} of ${list.length} cards sent`
+      if (!failed.length) $('done-heading').textContent = `${list.length} cards sent`
+      $('done-detail').innerHTML = ''
+      $('done-detail').append(
+        'We emailed ',
+        Object.assign(document.createElement('strong'), { textContent: toWhom }),
+        failed.length
+          ? `, but could not email ${listNames(failed.map(c => c.name))}: retry from Your cards. Each card has its own link:`
+          : '. Each card has its own link:',
+      )
     } else {
       $('done-heading').textContent = replyCtx ? 'Your card is on its way back' : 'Card sent'
       $('done-detail').innerHTML = ''
@@ -656,7 +856,25 @@ async function sendCard() {
     $('done-link').href = link
     $('done-link').textContent = link
     $('copy-link').textContent = 'Copy link'
+    // several cards: one link per person instead of the single link row
+    document.querySelector('.done-link-row').hidden = many
+    const links = $('done-links')
+    links.replaceChildren()
+    links.hidden = !many
+    if (many)
+      for (const c of j.cards) {
+        const url = `${location.origin}/c/${c.id}`
+        const li = document.createElement('li')
+        li.append(`${c.name}${c.failed ? ' (email failed)' : ''}: `, Object.assign(document.createElement('a'), { href: url, textContent: url }))
+        links.append(li)
+      }
     $('message').value = ''
+    autoGreeting = ''
+    if (!replyCtx) {
+      chosen = []
+      $('recipient-name').value = $('recipient').value = ''
+      renderRecipients()
+    }
     $('deliver-later').checked = false
     $('deliver-at').hidden = true
   } finally {
@@ -683,6 +901,7 @@ function signInToSend() {
     sender: $('sender').value,
     recipientName: $('recipient-name').value,
     recipientEmail: $('recipient').value,
+    chosen,
     includeAbout: $('include-about').checked,
     deliverAt: $('deliver-later').checked ? $('deliver-at').value : '',
   }))
@@ -712,6 +931,7 @@ function restoreDraft(d) {
   $('sender').value = d.sender || '' // pick() only fills an empty field
   $('recipient-name').value = d.recipientName
   $('recipient').value = d.recipientEmail
+  chosen = Array.isArray(d.chosen) ? d.chosen.filter(c => c?.name && c?.email) : []
   $('include-about').checked = d.includeAbout
   $('deliver-later').checked = !!d.deliverAt
   $('deliver-at').value = d.deliverAt

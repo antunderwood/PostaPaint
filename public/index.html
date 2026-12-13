@@ -118,6 +118,7 @@
         <label class="field-label" for="message">Your message <span id="char-count" class="char-count" aria-hidden="true"></span></label>
         <textarea id="message" required maxlength="1000" rows="8" placeholder="Dear…"></textarea>
         <p class="field-hint">Your note stays private: it appears only on the card, never in the email.</p>
+        <p class="field-hint" id="name-hint" hidden>Sending to several people: <code>{name}</code> becomes each person's own name on their card.</p>
         <div class="style-picker">
           <div class="style-row" id="font-picker" role="group" aria-label="Card font">
             <button type="button" class="style-font" data-font="serif" style="font-family:'Libre Caslon Text',serif;font-style:italic">Classic</button>
@@ -141,12 +142,21 @@
         </figure>
         <label class="field-label" id="to-label" for="recipient-name">To</label>
         <p class="reply-to-line" id="reply-to-line" hidden></p>
+        <!-- sets select their whole group; previous recipients toggle one
+             at a time; everyone chosen is listed below, one card each -->
+        <div class="chips" id="set-chips" role="group" aria-label="Your sets" hidden></div>
         <div class="chips" id="recipient-chips" role="group" aria-label="Previous recipients" hidden></div>
+        <ul class="recipient-list" id="recipient-list" aria-label="Sending to" hidden></ul>
         <input id="recipient-name" required maxlength="100" placeholder="Their name" autocomplete="off">
         <!-- its own visible label: a placeholder is not a label, and it
              disappears at the moment the field is being filled in -->
         <label class="field-label" id="email-label" for="recipient">Their email</label>
         <input id="recipient" type="email" required placeholder="name@example.com" autocomplete="off">
+        <button type="button" class="add-recipient" id="add-recipient">+ Add another person</button>
+        <div class="save-set" id="save-set" hidden>
+          <input id="set-name" maxlength="40" placeholder="Name this group, e.g. Family" aria-label="Set name" autocomplete="off">
+          <button type="button" id="save-set-btn">Save as set</button>
+        </div>
         <label class="field-label deliver-label"><input type="checkbox" id="include-about" checked> Include the museum's notes on the artwork</label>
         <label class="field-label deliver-label"><input type="checkbox" id="deliver-later"> Send later</label>
         <input type="datetime-local" id="deliver-at" hidden aria-label="Delivery date and time">
@@ -160,6 +170,7 @@
   <div id="compose-done" class="compose-done" hidden>
     <h2 id="done-heading">Card sent</h2>
     <p id="done-detail"></p>
+    <ul class="done-links" id="done-links" hidden></ul>
     <p class="done-link-row"><a id="done-link" href="/"></a><button id="share-link" type="button" hidden>Share</button><button id="copy-link" type="button">Copy link</button></p>
     <button type="button" class="send" data-close="compose">Done</button>
   </div>
