@@ -394,6 +394,7 @@ export function historyPage(cards: CardRow[], email: string): string {
           : c.email_status
       const actions = [
         `<button class="row-action" data-copy="/c/${c.id}">Copy link</button>`,
+        `<a class="row-action" href="/?again=${c.id}">Send to others</a>`,
         c.email_status === 'failed' || c.email_status === 'bounced'
           ? `<button class="row-action" data-resend="${c.id}">Send again</button>`
           : '',
@@ -434,7 +435,7 @@ export function historyPage(cards: CardRow[], email: string): string {
   ${cards.length ? `<ul class="history-list">${rows}</ul>` : '<p class="empty">No cards yet. <a href="/">Send your first one.</a></p>'}
 </main>
 <script>
-document.querySelectorAll('.row-action').forEach(b => b.addEventListener('click', async () => {
+document.querySelectorAll('button.row-action').forEach(b => b.addEventListener('click', async () => {
   if (b.dataset.copy) {
     await navigator.clipboard.writeText(location.origin + b.dataset.copy)
     b.textContent = 'Copied'

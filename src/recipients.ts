@@ -35,6 +35,19 @@ export function normaliseRecipients(raw: unknown): Recipient[] | { error: string
 // can open "Dear Ann," on Ann's card and "Dear Bo," on Bo's.
 export const personalise = (message: string, name: string) => message.replaceAll('{name}', name)
 
+// The reverse, for sending an old card to someone new: cards are stored
+// with the name filled in, so "Dear Ann," goes back to "Dear {name},".
+// Only a greeting in the first line is touched; a name further down may be
+// about that person rather than to them, so it is reported, not rewritten.
+export function reopenMessage(message: string, name: string): { message: string; mentions: boolean } {
+  if (!name) return { message, mentions: false }
+  const word = `(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`
+  const [first, ...rest] = message.split('\n')
+  const opened = [first.replace(new RegExp(`${word}(?=\\s*([,!:.]|$))`, 'u'), '{name}'), ...rest].join('\n')
+  const out = opened.length > MAX_MESSAGE ? message : opened
+  return { message: out, mentions: new RegExp(word, 'u').test(out) }
+}
+
 export function normaliseSetName(raw: unknown): string | { error: string } {
   const name = String(raw ?? '').trim()
   if (!name || name.length > 40) return { error: 'Give the set a name (40 characters max).' }

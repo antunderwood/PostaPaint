@@ -10,6 +10,7 @@ Send e-cards of public-domain artworks from The Metropolitan Museum of Art, the 
 - Senders preview the exact card before it goes, and can schedule delivery up to a year ahead ("Send later"); a 15-minute cron dispatches due cards.
 - The recipient gets a short email with a link to a hosted card page; the message never goes in the email body.
 - "Viewed" is tracked by the first human view of the card page (no tracking pixel); delivery status arrives via Resend webhooks. Failed or bounced cards can be resent from Your cards; scheduled ones can be cancelled.
+- "Send to others" on Your cards reopens any card in compose, picture, note and style in place, ready for new recipients. The new cards are ordinary sends with their own links and count towards the limits.
 - Abuse limits: 3 sign-in emails per address per hour, 10 cards per user per day, 3 cards per recipient per day, and a global cap of 90 emails per day (the Resend free tier allows 100; scheduled cards count on their delivery day).
 
 ## Local development
