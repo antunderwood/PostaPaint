@@ -1,7 +1,7 @@
 // Multi-recipient sends and sets: list validation and {name} filling.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_BATCH, normaliseRecipients, normaliseSetName, personalise } from '../src/recipients.ts'
+import { MAX_BATCH, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from '../src/recipients.ts'
 
 test('recipients are trimmed, lowercased and de-duplicated by email', () => {
   assert.deepEqual(
@@ -36,6 +36,28 @@ test('a batch larger than the cap is refused', () => {
 test('{name} becomes each recipient name, every occurrence', () => {
   assert.equal(personalise('Dear {name},\n\nLove to {name}!', 'Bo'), 'Dear Bo,\n\nLove to Bo!')
   assert.equal(personalise('No placeholder', 'Bo'), 'No placeholder')
+})
+
+test('reopening a sent note turns its greeting back into {name}', () => {
+  const open = (m: string, n = 'Ann') => reopenMessage(m, n)
+  assert.deepEqual(open('Dear Ann,\n\nHello'), { message: 'Dear {name},\n\nHello', mentions: false })
+  assert.equal(open('Happy birthday Ann!').message, 'Happy birthday {name}!')
+  assert.equal(open('Dear J. (Jo) Smith,', 'J. (Jo) Smith').message, 'Dear {name},')
+  // part of a longer name is not the name
+  assert.deepEqual(open('Dear Anna,'), { message: 'Dear Anna,', mentions: false })
+})
+
+test('a name beyond the greeting is reported, not rewritten', () => {
+  assert.deepEqual(reopenMessage('Dear Ann,\n\nLove to Ann!', 'Ann'), {
+    message: 'Dear {name},\n\nLove to Ann!',
+    mentions: true,
+  })
+})
+
+test('reopening never pushes a note past the limit, and needs a name', () => {
+  const full = 'Dear Bo,\n'.padEnd(1000, 'x')
+  assert.equal(reopenMessage(full, 'Bo').message, full)
+  assert.deepEqual(reopenMessage('Dear Ann,', ''), { message: 'Dear Ann,', mentions: false })
 })
 
 test('set names are trimmed and bounded', () => {

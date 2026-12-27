@@ -9,7 +9,7 @@ import {
 } from './auth'
 import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, confirmLoginPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 import { MUSEUMS } from '../public/museums.js'
-import { MAX_MESSAGE, MAX_SETS, Recipient, isEmail, normaliseRecipients, normaliseSetName, personalise } from './recipients'
+import { MAX_MESSAGE, MAX_SETS, Recipient, isEmail, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from './recipients'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
 const USER_DAILY = 10
@@ -581,6 +581,41 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   return json({ id: rows[0].id, cards })
 }
 
+// A card the user already sent, as a starting point for sending it to
+// other people. Compose fills itself in from this and the new cards go
+// through createCard like any others, limits and artwork check included.
+async function reuseCard(req: Request, env: Env, id: string): Promise<Response> {
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
+  if (!uid) return json({ error: 'Sign in first.' }, 401)
+  // a card back has no recipients row; its addressee is the name on the
+  // card it answered
+  const card = await env.DB.prepare(
+    `SELECT c.*, coalesce(o.sender_name, r.name, '') AS recipient_name FROM cards c
+     LEFT JOIN cards o ON o.id = c.reply_to_card_id
+     LEFT JOIN recipients r ON r.user_id = c.user_id AND r.email = c.recipient_email
+     WHERE c.id = ?1 AND c.user_id = ?2`,
+  )
+    .bind(id, uid)
+    .first<CardRow & { recipient_name: string }>()
+  if (!card) return json({ error: 'Card not found.' }, 404)
+  const { message, mentions } = reopenMessage(card.message, card.recipient_name)
+  return json({
+    work: {
+      source: card.artwork_source,
+      id: card.artwork_id,
+      img: card.image_url,
+      title: card.artwork_title,
+      artist: card.artwork_artist,
+    },
+    senderName: card.sender_name,
+    message,
+    mentions: mentions ? card.recipient_name : null,
+    includeAbout: !!card.artwork_about,
+    messageFont: card.message_font,
+    messageColor: card.message_color,
+  })
+}
+
 async function resendCard(req: Request, env: Env, id: string, origin: string): Promise<Response> {
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
   if (!uid) return json({ error: 'Sign in first.' }, 401)
@@ -758,6 +793,8 @@ export default {
       const set = p.match(/^\/api\/sets\/([0-9a-f-]{36})$/)
       if (set && req.method === 'DELETE') return await deleteSet(req, env, set[1])
       if (p === '/api/cards' && req.method === 'POST') return await createCard(req, env, url.origin)
+      const reuse = p.match(/^\/api\/cards\/([0-9a-f-]{36})$/)
+      if (reuse && req.method === 'GET') return await reuseCard(req, env, reuse[1])
       const action = p.match(/^\/api\/cards\/([0-9a-f-]{36})\/(resend|cancel|reply)$/)
       if (action && req.method === 'POST')
         return action[2] === 'resend'

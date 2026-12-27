@@ -32,6 +32,14 @@ const replyCtx = (() => {
   return id && /^[0-9a-f-]{36}$/.test(id) ? { id, to: (p.get('to') || 'the sender').slice(0, 100) } : null
 })()
 
+// "Send to others" on Your cards: /?again=<cardId> opens compose with that
+// card's picture and note already in place and nobody addressed yet
+const againId = (() => {
+  const id = new URLSearchParams(location.search).get('again')
+  return !replyCtx && id && /^[0-9a-f-]{36}$/.test(id) ? id : null
+})()
+let mentions = null // the first recipient's name, if the old note still uses it
+
 // curated card styles: fonts pair a family with whether it wants italic;
 // colours are pre-checked for contrast against the card's dark wall
 const FONT_STYLES = {
@@ -189,6 +197,7 @@ async function init() {
   io.observe($('sentinel'))
   const draft = takeDraft()
   if (draft) restoreDraft(draft)
+  else if (againId) reuseCard()
 }
 
 function themeToggle() {
@@ -541,7 +550,9 @@ function renderWall() {
   $('send-summary').textContent = `To ${to}, delivered ${when}.`
   const cards = list.length > 1 ? `${list.length} cards` : 'card'
   if (!$('compose-send').disabled) $('compose-send').textContent = later ? `Schedule ${cards}` : `Send ${cards}`
-  $('name-hint').hidden = list.length < 2
+  $('name-hint').hidden = list.length < 2 && !$('message').value.includes('{name}')
+  $('mentions-hint').hidden = !mentions || !$('message').value.includes(mentions)
+  $('mentions-hint').textContent = `This note still mentions ${mentions}, who it was first written to.`
 }
 
 // the textarea sits on light paper, so only the font changes there; the
@@ -870,6 +881,7 @@ async function sendCard() {
       }
     $('message').value = ''
     autoGreeting = ''
+    mentions = null
     if (!replyCtx) {
       chosen = []
       $('recipient-name').value = $('recipient').value = ''
@@ -881,6 +893,22 @@ async function sendCard() {
     btn.disabled = false
     renderWall() // also restores the button's label
   }
+}
+
+/* ---------- send an old card to someone new ---------- */
+
+async function reuseCard() {
+  if (!me.email) return openLogin() // the link lands back here, ?again= and all
+  const res = await fetch(`/api/cards/${againId}`).catch(() => null)
+  const c = res?.ok ? await res.json().catch(() => null) : null
+  if (!c || !MUSEUMS[c.work.source]) {
+    $('status').textContent = 'Could not open that card. Go back to Your cards and try again.'
+    return
+  }
+  // one-shot: a reload after sending must not offer the same card again
+  window.history.replaceState(null, '', '/')
+  mentions = c.mentions
+  restoreDraft({ ...c, sender: c.senderName, recipientName: '', recipientEmail: '', chosen: [], deliverAt: '' })
 }
 
 /* ---------- draft: survives the sign-in round trip ---------- */
@@ -902,6 +930,8 @@ function signInToSend() {
     recipientName: $('recipient-name').value,
     recipientEmail: $('recipient').value,
     chosen,
+    messageFont,
+    messageColor,
     includeAbout: $('include-about').checked,
     deliverAt: $('deliver-later').checked ? $('deliver-at').value : '',
   }))
@@ -927,6 +957,8 @@ function takeDraft() {
 }
 
 function restoreDraft(d) {
+  if (d.messageFont in FONT_STYLES) messageFont = d.messageFont
+  if (d.messageColor in COLOR_HEX) messageColor = d.messageColor
   $('message').value = d.message
   $('sender').value = d.sender || '' // pick() only fills an empty field
   $('recipient-name').value = d.recipientName
