@@ -7,9 +7,10 @@ Send e-cards of public-domain artworks from The Metropolitan Museum of Art, the 
 - Browse and search happen in the browser, straight against the museum APIs (both are CORS-open and keyless).
 - Sending requires signing in with an email magic link, no passwords.
 - A card can go to several people at once: pick previous recipients (one or many), type new ones, or choose a saved set ("Family", "Book club"). Each person gets their own card and link, and `{name}` in the message becomes their name.
+- Or skip the email: "Give me a link to share" makes one card and hands the sender its link, to pass on by message, chat or anything else. No recipient address is asked for, it counts towards the sender's daily cards but not the email cap, and it cannot be scheduled.
 - Senders preview the exact card before it goes, and can schedule delivery up to a year ahead ("Send later"); a 15-minute cron dispatches due cards.
 - The recipient gets a short email with a link to a hosted card page; the message never goes in the email body.
-- "Viewed" is tracked by the first human view of the card page (no tracking pixel); delivery status arrives via Resend webhooks. Failed or bounced cards can be resent from Your cards; scheduled ones can be cancelled.
+- "Viewed" is tracked by the first human view of the card page, not counting the sender's own (no tracking pixel); delivery status arrives via Resend webhooks. Failed or bounced cards can be resent from Your cards; scheduled ones can be cancelled.
 - "Send to others" on Your cards reopens any card in compose, picture, note and style in place, ready for new recipients. The new cards are ordinary sends with their own links and count towards the limits.
 - Abuse limits: 3 sign-in emails per address per hour, 10 cards per user per day, 3 cards per recipient per day, and a global cap of 90 emails per day (the Resend free tier allows 100; scheduled cards count on their delivery day).
 

@@ -22,12 +22,12 @@ CREATE TABLE IF NOT EXISTS cards (
   image_url       TEXT NOT NULL,
   sender_name     TEXT NOT NULL,
   message         TEXT NOT NULL,
-  recipient_email TEXT NOT NULL,
+  recipient_email TEXT NOT NULL,                 -- '' for a card shared by link
   resend_email_id TEXT,
   artwork_about   TEXT,                          -- optional museum notes, JSON {meta, desc, tags[]}
   message_font    TEXT NOT NULL DEFAULT 'serif', -- serif | garamond | script | sans
   message_color   TEXT NOT NULL DEFAULT 'ivory', -- ivory | gold | rose | blue
-  email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed
+  email_status    TEXT NOT NULL DEFAULT 'sent',  -- scheduled | sent | delivered | bounced | complained | failed | link
   deliver_at      TEXT,                          -- UTC, only for scheduled cards
   reply_to_card_id TEXT,                         -- set when this card was sent back in reply to another
   sent_at         TEXT,                          -- when the email actually went out

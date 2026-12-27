@@ -1,7 +1,7 @@
 // Multi-recipient sends and sets: list validation and {name} filling.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_BATCH, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from '../src/recipients.ts'
+import { MAX_BATCH, linkRecipient, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from '../src/recipients.ts'
 
 test('recipients are trimmed, lowercased and de-duplicated by email', () => {
   assert.deepEqual(
@@ -64,4 +64,11 @@ test('set names are trimmed and bounded', () => {
   assert.equal(normaliseSetName('  Family '), 'Family')
   assert.ok(typeof normaliseSetName('') !== 'string')
   assert.ok(typeof normaliseSetName('x'.repeat(41)) !== 'string')
+})
+
+test('a card shared by link needs no name, unless the note uses {name}', () => {
+  assert.deepEqual(linkRecipient(undefined, 'Hello'), { name: '', email: '' })
+  assert.deepEqual(linkRecipient(' Ann ', 'Dear {name},'), { name: 'Ann', email: '' })
+  assert.ok('error' in linkRecipient('  ', 'Dear {name},'))
+  assert.ok('error' in linkRecipient('x'.repeat(101), 'Hello'))
 })

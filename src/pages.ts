@@ -358,7 +358,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
           className: 'write-back-label',
           textContent: j.emailed
             ? 'Your note is pinned to the card, and we have emailed ' + ${backToJs} + '.'
-            : 'Your note is pinned to the card. ' + ${backToJs} + ' will see it next time they open it.',
+            : 'Your note is pinned to the card. ' + ${backToJs}.replace(/^./, c => c.toUpperCase()) + ' will see it next time they open it.',
         }))
       } catch {
         btn.disabled = false
@@ -387,6 +387,7 @@ export function historyPage(cards: CardRow[], email: string): string {
   const rows = cards
     .map(c => {
       const scheduled = c.email_status === 'scheduled'
+      const byLink = c.email_status === 'link'
       const statusLabel = scheduled
         ? `scheduled for ${friendlyDate(c.deliver_at ?? '')}`
         : c.email_status === 'failed'
@@ -404,13 +405,13 @@ export function historyPage(cards: CardRow[], email: string): string {
   <li class="history-item">
     <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="${escapeHtml(c.artwork_title)}" loading="lazy"></a>
     <div class="history-meta">
-      <strong>${escapeHtml(c.recipient_email)}</strong>
+      <strong>${byLink ? 'Shared by link' : escapeHtml(c.recipient_email)}</strong>
       <span>${escapeHtml(c.artwork_title)}</span>
       <span class="history-date">${friendlyDate(c.created_at)}</span>
       <span class="history-actions">${actions}</span>
     </div>
     <div class="history-status">
-      <span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(statusLabel)}</span>
+      ${byLink ? '' : `<span class="badge badge-${escapeHtml(c.email_status)}">${escapeHtml(statusLabel)}</span>`}
       ${scheduled ? '' : `<span class="badge ${c.opened_at ? 'badge-opened' : 'badge-unopened'}">${c.opened_at ? 'card viewed' : 'not viewed yet'}</span>`}
       ${c.reply_count ? `<a class="badge badge-replied" href="/c/${c.id}#replies">${c.reply_count} ${c.reply_count === 1 ? 'reply' : 'replies'}</a>` : ''}
       ${c.reply_to_card_id ? `<a class="badge badge-inreply" href="/c/${escapeHtml(c.reply_to_card_id)}">in reply to their card</a>` : ''}

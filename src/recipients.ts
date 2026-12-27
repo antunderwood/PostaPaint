@@ -48,6 +48,17 @@ export function reopenMessage(message: string, name: string): { message: string;
   return { message: out, mentions: new RegExp(word, 'u').test(out) }
 }
 
+// A card shared by link has no address, and naming who it is for is
+// optional, unless the note leans on {name}: with nobody to fill it in,
+// the reader would see the bare placeholder.
+export function linkRecipient(rawName: unknown, message: string): Recipient | { error: string } {
+  const name = String(rawName ?? '').trim()
+  if (name.length > 100) return { error: 'Their name can be 100 characters at most.' }
+  if (!name && message.includes('{name}'))
+    return { error: 'Your message uses {name}. Add their name, or take {name} out.' }
+  return { name, email: '' }
+}
+
 export function normaliseSetName(raw: unknown): string | { error: string } {
   const name = String(raw ?? '').trim()
   if (!name || name.length > 40) return { error: 'Give the set a name (40 characters max).' }
