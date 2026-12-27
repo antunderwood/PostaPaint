@@ -9,7 +9,7 @@ import {
 } from './auth'
 import { CardRow, REPLIES_PER_CARD, ReplyRow, cardPage, confirmLoginPage, escapeHtml, historyPage, messagePage, notFoundPage } from './pages'
 import { MUSEUMS } from '../public/museums.js'
-import { MAX_MESSAGE, MAX_SETS, Recipient, isEmail, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from './recipients'
+import { MAX_MESSAGE, MAX_SETS, Recipient, isEmail, linkRecipient, normaliseRecipients, normaliseSetName, personalise, reopenMessage } from './recipients'
 
 const GLOBAL_DAILY = 90 // Resend free tier is 100/day; keep headroom
 const USER_DAILY = 10
@@ -426,6 +426,9 @@ function parseDeliverAt(iso: string): string | { error: string } {
 
 // One card row per recipient: each person gets their own link, their own
 // delivery status, and their own name wherever the message says {name}.
+// With delivery 'link' there is one card and no email: the sender passes
+// the link on themselves. Such a row has an empty recipient_email, status
+// 'link' and no sent_at, so it never counts against the email budget.
 async function createCard(req: Request, env: Env, origin: string): Promise<Response> {
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
   if (!uid) return json({ error: 'Sign in to send cards.' }, 401)
@@ -442,6 +445,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     messageFont?: string
     messageColor?: string
     replyTo?: string
+    delivery?: string // 'link', or email by default
   }>(req)
   const source = String(body?.source ?? '')
   const artworkId = String(body?.artworkId ?? '')
@@ -452,7 +456,14 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   // recipient is resolved here so the sender's email never reaches the
   // replier's browser.
   const replyTo = /^[0-9a-f-]{36}$/.test(body?.replyTo ?? '') ? body!.replyTo! : null
-  if (replyTo) {
+  const byLink = body?.delivery === 'link'
+  if (byLink && (body?.replyTo || body?.deliverAt))
+    return json({ error: 'A card shared by link cannot be scheduled or sent as a reply.' }, 400)
+  if (byLink) {
+    const one = linkRecipient(body?.recipientName, message)
+    if ('error' in one) return json(one, 400)
+    to = [one]
+  } else if (replyTo) {
     const orig = await env.DB.prepare(
       `SELECT c.sender_name, u.email FROM cards c JOIN users u ON u.id = c.user_id WHERE c.id = ?1`,
     )
@@ -504,7 +515,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
       429,
     )
   }
-  for (const r of to)
+  for (const r of byLink ? [] : to)
     if (
       (await count(
         env.DB,
@@ -518,7 +529,7 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
       )
   // scheduled cards consume the email budget on their delivery day (the
   // cron dispatcher enforces it), so only immediate sends are checked here
-  if (!deliverAt && (await globalDaily(env.DB)) + to.length > GLOBAL_DAILY)
+  if (!byLink && !deliverAt && (await globalDaily(env.DB)) + to.length > GLOBAL_DAILY)
     return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
 
   const artwork = await fetchArtwork(source, artworkId)
@@ -534,13 +545,15 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
       ).bind(
         r.id, uid, source, artworkId, artwork.title, artwork.artist, artwork.imageUrl,
-        senderName, personalise(message, r.name), r.email, deliverAt ? 'scheduled' : 'sent', deliverAt,
+        senderName, personalise(message, r.name), r.email,
+        byLink ? 'link' : deliverAt ? 'scheduled' : 'sent', deliverAt,
         body?.includeAbout ? artwork.about : null, messageFont, messageColor, replyTo,
       ),
       // remembered for one-click reuse in compose; name is refreshed each
       // send. Not for card-backs: the resolved address must stay out of
-      // the replier's recipient chips, which would expose it.
-      ...(replyTo
+      // the replier's recipient chips, which would expose it. Nor for
+      // link cards, which have no address to remember.
+      ...(replyTo || byLink
         ? []
         : [
             env.DB.prepare(
@@ -550,6 +563,8 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
           ]),
     ]),
   )
+
+  if (byLink) return json({ id: rows[0].id, link: true })
 
   // card-backs never echo the resolved address to the replier's browser
   const out = (r: (typeof rows)[number], extra: { failed?: boolean } = {}) => ({
@@ -670,10 +685,11 @@ async function replyToCard(req: Request, env: Env, id: string, origin: string): 
     .run()
   const uid = await getSessionUserId(req, env.SESSION_SECRET)
   const notify = uid && uid === card.user_id ? card.recipient_email : card.sender_email
-  // Notify the other party if the budget allows; the note is already on
+  // Notify the other party if there is an address (a card shared by link
+  // has none for its recipient) and the budget allows; the note is already on
   // the card either way, and the history page shows a reply badge.
   let emailed = false
-  if ((await globalDaily(env.DB)) < GLOBAL_DAILY) {
+  if (notify && (await globalDaily(env.DB)) < GLOBAL_DAILY) {
     const link = `${origin}/c/${id}#replies`
     emailed = !!(await sendEmail(
       env,
@@ -691,8 +707,11 @@ async function replyToCard(req: Request, env: Env, id: string, origin: string): 
 async function cardView(req: Request, env: Env, id: string, origin: string): Promise<Response> {
   const card = await env.DB.prepare(`SELECT * FROM cards WHERE id = ?1`).bind(id).first<CardRow>()
   if (!card) return new Response(notFoundPage(), { status: 404, headers: HTML })
+  const uid = await getSessionUserId(req, env.SESSION_SECRET)
   // "Opened" = first human view of the hosted card; no tracking pixel needed.
-  if (!card.opened_at && !BOT_RE.test(req.headers.get('User-Agent') ?? '')) {
+  // The sender checking their own card (likely, when they are about to share
+  // its link) is not a view.
+  if (!card.opened_at && uid !== card.user_id && !BOT_RE.test(req.headers.get('User-Agent') ?? '')) {
     await env.DB.prepare(
       `UPDATE cards SET opened_at = datetime('now') WHERE id = ?1 AND opened_at IS NULL`,
     )
@@ -707,13 +726,12 @@ async function cardView(req: Request, env: Env, id: string, origin: string): Pro
   // Both correspondents share this link. Anonymous viewers are treated as
   // the recipient and write back to the sender; the signed-in sender
   // writes back the other way, addressed by the name they used at compose.
-  const uid = await getSessionUserId(req, env.SESSION_SECRET)
   let backTo = { name: card.sender_name, isSender: false }
   if (uid && uid === card.user_id) {
     const r = await env.DB.prepare(`SELECT name FROM recipients WHERE user_id = ?1 AND email = ?2`)
       .bind(uid, card.recipient_email)
       .first<{ name: string }>()
-    backTo = { name: r?.name ?? 'your recipient', isSender: true }
+    backTo = { name: r?.name ?? (card.email_status === 'link' ? 'whoever has the link' : 'your recipient'), isSender: true }
   }
   return new Response(cardPage(card, replies, origin, backTo), { headers: HTML_PRIVATE })
 }

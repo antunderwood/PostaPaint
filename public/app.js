@@ -21,6 +21,7 @@ let me = { email: null, sitekey: '' }
 let recipients = [] // previously sent-to {name, email}, for one-click reuse in compose
 let sets = [] // the user's named groups {id, name, members: [{name, email}]}
 let chosen = [] // who this card goes to, beyond whoever is typed in the fields
+let byLink = false // no email: the sender gets a link to pass on themselves
 let autoGreeting = '' // the "Dear …," we wrote, so we may rewrite it but never theirs
 
 // "Send a card back": /?reply=<cardId>&to=<senderName>. The name is
@@ -128,7 +129,7 @@ async function init() {
     e.preventDefault()
     syncRequired()
     if (!$('compose-form').reportValidity()) return
-    if ($('deliver-later').checked && !$('deliver-at').value) {
+    if (isLater() && !$('deliver-at').value) {
       $('compose-error').textContent = 'Pick a delivery date, or untick "Send later".'
       return
     }
@@ -137,6 +138,9 @@ async function init() {
   // every keystroke and toggle redraws the wall: one listener for the lot
   $('compose-form').addEventListener('input', renderWall)
   $('compose-form').addEventListener('change', renderWall)
+  document.querySelectorAll('[name=delivery]').forEach(r =>
+    r.addEventListener('change', () => setDelivery(r.value === 'link')),
+  )
   $('recipient-name').addEventListener('input', syncRequired)
   $('recipient').addEventListener('input', syncRequired)
   $('add-recipient').addEventListener('click', addTyped)
@@ -504,7 +508,7 @@ function pick(w) {
     // the address side is already written: hide the fields (disabled
     // inputs are skipped by form validation) and show who it goes to
     $('recipient-name').hidden = $('recipient').hidden = $('email-label').hidden = true
-    $('add-recipient').hidden = true
+    $('delivery').hidden = true // the server knows the address, so it is emailed
     $('recipient-name').disabled = $('recipient').disabled = true
     $('reply-to-line').hidden = false
     $('reply-to-line').textContent = `${replyCtx.to}, in answer to the card they sent you`
@@ -521,7 +525,7 @@ function pick(w) {
 // miniature, redrawn on every change, so what is sent is what is shown.
 function renderWall() {
   const f = FONT_STYLES[messageFont]
-  const list = replyCtx ? [] : allRecipients()
+  const list = replyCtx || byLink ? [] : allRecipients()
   const first = replyCtx ? replyCtx.to : list[0]?.name || $('recipient-name').value.trim()
   const text = $('preview-text')
   // the wall shows the first person's card, name filled in
@@ -543,13 +547,18 @@ function renderWall() {
       : list.length === 1
         ? `${list[0].name} <${list[0].email}>`
         : [name, email && `<${email}>`].filter(Boolean).join(' ') || 'them'
-  const later = $('deliver-later').checked && $('deliver-at').value
+  const later = isLater() && $('deliver-at').value
   const when = later
     ? `on ${new Date($('deliver-at').value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
     : 'now'
-  $('send-summary').textContent = `To ${to}, delivered ${when}.`
+  $('send-summary').textContent = byLink
+    ? 'We make the card and give you its link. No email is sent.'
+    : `To ${to}, delivered ${when}.`
+  $('privacy-hint').textContent = byLink
+    ? 'Anyone who has the link can open the card and read your note.'
+    : 'Your note stays private: it appears only on the card, never in the email.'
   const cards = list.length > 1 ? `${list.length} cards` : 'card'
-  if (!$('compose-send').disabled) $('compose-send').textContent = later ? `Schedule ${cards}` : `Send ${cards}`
+  if (!$('compose-send').disabled) $('compose-send').textContent = byLink ? 'Get the link' : later ? `Schedule ${cards}` : `Send ${cards}`
   $('name-hint').hidden = list.length < 2 && !$('message').value.includes('{name}')
   $('mentions-hint').hidden = !mentions || !$('message').value.includes(mentions)
   $('mentions-hint').textContent = `This note still mentions ${mentions}, who it was first written to.`
@@ -599,6 +608,7 @@ function listNames(names) {
 // everyone this card goes to: the chosen list, plus a fully typed person
 function allRecipients() {
   const name = $('recipient-name').value.trim()
+  if (byLink) return name ? [{ name, email: '' }] : []
   const email = $('recipient').value.trim()
   const list = [...chosen]
   if (name && email && !isChosen(email)) list.push({ name, email })
@@ -609,8 +619,28 @@ function allRecipients() {
 // that they are optional, unless half filled in
 function syncRequired() {
   const typed = !!($('recipient-name').value.trim() || $('recipient').value.trim())
-  const need = !replyCtx && (chosen.length === 0 || typed)
+  const need = !replyCtx && !byLink && (chosen.length === 0 || typed)
   $('recipient-name').required = $('recipient').required = need
+  // by link a name is optional, unless the note has a {name} to fill in
+  if (byLink) $('recipient-name').required = $('message').value.includes('{name}')
+}
+
+// "Send later" is an email promise; its tick is kept, but means nothing
+// while the card is going out as a link
+const isLater = () => !byLink && $('deliver-later').checked
+
+// Switching hides the email side without clearing it, so changing your
+// mind costs nothing.
+function setDelivery(link) {
+  byLink = link
+  for (const r of document.querySelectorAll('[name=delivery]')) r.checked = (r.value === 'link') === link
+  $('to-label').textContent = link ? 'Their name (optional)' : 'To'
+  $('recipient').hidden = $('email-label').hidden = $('recipient').disabled = link
+  $('later-label').hidden = link
+  $('deliver-at').hidden = !isLater()
+  syncGreeting()
+  renderRecipients()
+  renderWall()
 }
 
 // one person: "Dear Ann,"; several: "Dear {name}," filled per card.
@@ -645,7 +675,7 @@ function addTyped() {
 
 function renderRecipients() {
   syncRequired()
-  const off = !!replyCtx
+  const off = !!replyCtx || byLink
   const pressed = (b, on) => b.setAttribute('aria-pressed', String(on))
 
   const setBox = $('set-chips')
@@ -783,7 +813,7 @@ async function sendCard() {
   const err = $('compose-error')
   err.textContent = ''
   btn.disabled = true
-  btn.textContent = 'Sending…'
+  btn.textContent = byLink ? 'Making your card…' : 'Sending…'
   try {
     const body = {
       source: selected.source,
@@ -796,8 +826,11 @@ async function sendCard() {
     }
     const list = replyCtx ? [] : allRecipients()
     if (replyCtx) body.replyTo = replyCtx.id
-    else body.recipients = list
-    if ($('deliver-later').checked)
+    else if (byLink) {
+      body.delivery = 'link'
+      body.recipientName = $('recipient-name').value
+    } else body.recipients = list
+    if (isLater())
       body.deliverAt = new Date($('deliver-at').value).toISOString()
     const res = await fetch('/api/cards', {
       method: 'POST',
@@ -816,18 +849,22 @@ async function sendCard() {
     }
     store.set(`senderName:${me.email}`, $('sender').value)
     store.del('draft')
-    if (!replyCtx) {
+    if (!replyCtx && !byLink) {
       // the server upserted these recipients regardless of email outcome;
       // mirror that locally so they show as chips without a re-fetch
       recipients = [...list, ...recipients.filter(r => !list.some(l => sameEmail(l.email, r.email)))].slice(0, 20)
     }
     const many = list.length > 1
     // in reply mode this browser only ever knows the sender's name
-    const toWhom = replyCtx ? replyCtx.to : many ? listNames(list.map(r => r.name)) : list[0].email
+    const toWhom = replyCtx ? replyCtx.to : many ? listNames(list.map(r => r.name)) : list[0]?.email
     const link = `${location.origin}/c/${j.id}`
     const failed = (j.cards || []).filter(c => c.failed)
-    // three honest outcomes: sent, scheduled, or created-but-email-failed
-    if (j.scheduled) {
+    // honest outcomes: a link, sent, scheduled, or created-but-email-failed
+    if (j.link) {
+      $('done-heading').textContent = 'Your card is ready'
+      $('done-detail').textContent =
+        'Share this link however you like. Anyone who has it can open the card. It is also kept in Your cards.'
+    } else if (j.scheduled) {
       $('done-heading').textContent = 'Card scheduled'
       $('done-detail').innerHTML = ''
       $('done-detail').append(
@@ -930,6 +967,7 @@ function signInToSend() {
     recipientName: $('recipient-name').value,
     recipientEmail: $('recipient').value,
     chosen,
+    byLink,
     messageFont,
     messageColor,
     includeAbout: $('include-about').checked,
@@ -968,6 +1006,8 @@ function restoreDraft(d) {
   $('deliver-later').checked = !!d.deliverAt
   $('deliver-at').value = d.deliverAt
   $('deliver-at').hidden = !d.deliverAt
+  selected = d.work // the wall redraws from it, before pick() opens compose
+  setDelivery(!!d.byLink)
   // the museum notes feed the preview; refetched rather than stored
   MUSEUMS[d.work.source].artwork(d.work.id).then(a => {
     d.work.about = a

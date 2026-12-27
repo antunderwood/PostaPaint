@@ -35,7 +35,7 @@
     <p class="reply-banner" id="reply-banner" hidden></p>
     <!-- the seven collections are named in full in the footer; the hero's
          job is the mechanism, in one line -->
-    <p class="lede">Pick a work from seven museum collections, write your note on the back, and we post it to their inbox. Free, no strings.</p>
+    <p class="lede">Pick a work from seven museum collections, write your note on the back, and we post it to their inbox, or give you a link to share. Free, no strings.</p>
     <form id="search-form" role="search">
       <input id="search-input" type="search" placeholder="Search the collections" aria-label="Search artworks" autocomplete="off">
       <div class="search-controls">
@@ -117,7 +117,7 @@
       <div class="postcard-left">
         <label class="field-label" for="message">Your message <span id="char-count" class="char-count" aria-hidden="true"></span></label>
         <textarea id="message" required maxlength="1000" rows="8" placeholder="Dear…"></textarea>
-        <p class="field-hint">Your note stays private: it appears only on the card, never in the email.</p>
+        <p class="field-hint" id="privacy-hint"></p>
         <p class="field-hint" id="name-hint" hidden><code>{name}</code> becomes each person's own name on their card.</p>
         <p class="field-hint" id="mentions-hint" hidden></p>
         <div class="style-picker">
@@ -141,6 +141,12 @@
         <figure class="stamp">
           <img src="/stamp.png" alt="">
         </figure>
+        <!-- we email it, or they get a link to pass on however they like -->
+        <fieldset class="delivery" id="delivery">
+          <legend class="field-label">How to send it</legend>
+          <label><input type="radio" name="delivery" value="email" checked> Email it for me</label>
+          <label><input type="radio" name="delivery" value="link"> Give me a link to share</label>
+        </fieldset>
         <label class="field-label" id="to-label" for="recipient-name">To</label>
         <p class="reply-to-line" id="reply-to-line" hidden></p>
         <!-- sets select their whole group; previous recipients toggle one
@@ -159,7 +165,7 @@
           <button type="button" id="save-set-btn">Save as set</button>
         </div>
         <label class="field-label deliver-label"><input type="checkbox" id="include-about" checked> Include the museum's notes on the artwork</label>
-        <label class="field-label deliver-label"><input type="checkbox" id="deliver-later"> Send later</label>
+        <label class="field-label deliver-label" id="later-label"><input type="checkbox" id="deliver-later"> Send later</label>
         <input type="datetime-local" id="deliver-at" hidden aria-label="Delivery date and time">
         <!-- who and when, said in words right where the decision is made -->
         <p class="send-summary" id="send-summary" aria-live="polite"></p>
