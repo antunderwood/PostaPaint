@@ -15,7 +15,8 @@
    - artwork(id, init): one work, fully described: the public-domain
      flag, a card-size imageUrl, and the about fields (date, medium,
      desc, tags). The Worker passes init (User-Agent + timeout signal);
-     the browser omits it.
+     the browser omits it. null means the museum has no such open
+     work; it throws when the museum could not be asked.
    - detailImage / lightboxImage: upscale a grid / card image URL.
      The string replacements must match the URL patterns emitted by
      search() and artwork() above; all three live here on purpose, so
@@ -31,6 +32,16 @@ const MET_ID_CAP = 200
 
 const stripTags = s => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const clip = (s, n = 600) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
+
+// "No such work" and "the museum would not answer" are different facts:
+// null for the first, a throw carrying the HTTP status for the second, so
+// a block, rate limit or outage is never reported as a missing artwork.
+async function getJson(url, init) {
+  const res = await fetch(url, init)
+  if ([400, 404, 422].includes(res.status)) return null
+  if (!res.ok) throw Object.assign(new Error(`${new URL(url).host} answered ${res.status}`), { status: res.status })
+  return res.json()
+}
 
 // Work-type filter, one column per museum. SMK, V&A, CMA, Wellcome and
 // the Rijksmuseum filter server-side; the Met and AIC APIs cannot
@@ -58,9 +69,7 @@ const rijksName = (names, strict) => {
   return en?.content ?? (strict ? undefined : named[0]?.content)
 }
 const rijksLd = (url, init) =>
-  fetch(url, { ...init, headers: { ...(init && init.headers), Accept: 'application/ld+json' } }).then(
-    r => (r.ok ? r.json() : null),
-  )
+  getJson(url, { ...init, headers: { ...(init && init.headers), Accept: 'application/ld+json' } })
 
 /** Resolve one Rijksmuseum object id; null unless public domain with an image. */
 async function rijksResolve(id, init) {
@@ -173,12 +182,11 @@ export const MUSEUMS = {
     },
 
     async artwork(id, init) {
-      const res = await fetch(
+      const j = await getJson(
         `https://api.artic.edu/api/v1/artworks/${id}?fields=title,artist_display,image_id,is_public_domain,date_display,medium_display,subject_titles,short_description,description`,
         init,
       )
-      if (!res.ok) return null
-      const d = (await res.json()).data
+      const d = j?.data
       if (!d?.image_id) return null
       return {
         publicDomain: !!d.is_public_domain,
@@ -256,12 +264,11 @@ export const MUSEUMS = {
     },
 
     async artwork(id, init) {
-      const res = await fetch(
+      const o = await getJson(
         `https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`,
         init,
       )
-      if (!res.ok) return null
-      const o = await res.json()
+      if (!o) return null
       const imageUrl = o.primaryImageSmall || o.primaryImage
       if (!imageUrl) return null
       return {
@@ -320,9 +327,8 @@ export const MUSEUMS = {
     },
 
     async artwork(id, init) {
-      const res = await fetch(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}&lang=en`, init)
-      if (!res.ok) return null
-      const i = (await res.json()).items?.[0]
+      const j = await getJson(`https://api.smk.dk/api/v1/art?object_number=${encodeURIComponent(id)}&lang=en`, init)
+      const i = j?.items?.[0]
       // same English-title rule as search, so a Danish-only work cannot
       // arrive on a card through the API either
       if (!i?.image_thumbnail || i.titles?.[0]?.language !== 'engelsk') return null
@@ -380,11 +386,9 @@ export const MUSEUMS = {
     },
 
     async artwork(id, init) {
-      const res = await fetch(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`, init)
-      if (!res.ok) return null
-      const j = await res.json()
-      const r = j.record
-      const iiif = j.meta?.images?._iiif_image
+      const j = await getJson(`https://api.vam.ac.uk/v2/museumobject/${encodeURIComponent(id)}`, init)
+      const r = j?.record
+      const iiif = j?.meta?.images?._iiif_image
       if (!r || !iiif) return null
       return {
         // the V&A API has no public-domain flag; its records are accepted
@@ -454,12 +458,11 @@ export const MUSEUMS = {
     },
 
     async artwork(id, init) {
-      const res = await fetch(
+      const j = await getJson(
         `https://openaccess-api.clevelandart.org/api/artworks/${encodeURIComponent(id)}`,
         init,
       )
-      if (!res.ok) return null
-      const d = (await res.json()).data
+      const d = j?.data
       if (!d?.images?.web?.url) return null
       return {
         publicDomain: d.share_license_status === 'CC0',
@@ -543,12 +546,11 @@ export const MUSEUMS = {
 
     async artwork(id, init) {
       const imgId = id.split('_')[0]
-      const res = await fetch(
+      const r = await getJson(
         `https://api.wellcomecollection.org/catalogue/v2/images/${encodeURIComponent(imgId)}?include=source.contributors,source.genres,source.subjects`,
         init,
       )
-      if (!res.ok) return null
-      const r = await res.json()
+      if (!r) return null
       const base = r.thumbnail?.url?.replace('/info.json', '')
       if (!base) return null
       return {
