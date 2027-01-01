@@ -195,8 +195,13 @@ function makeAbout(date?: string, medium?: string, desc?: string, tags?: string[
 }
 
 // Workers fetch sends no User-Agent by default and the AIC API 403s
-// UA-less requests (their docs ask consumers to identify themselves)
-const MUSEUM_HEADERS = { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flying-ant.uk)' }
+// UA-less requests. The AIC also asks API clients to say who they are in
+// its own AIC-User-Agent header (api.artic.edu/docs); only the Worker
+// sends it, since from a browser it would force a CORS preflight.
+const museumHeaders = (source: string): Record<string, string> =>
+  source === 'aic'
+    ? { 'User-Agent': 'PostaPaint/1.0', 'AIC-User-Agent': 'PostaPaint (https://postapaint.flying-ant.uk)' }
+    : { 'User-Agent': 'PostaPaint/1.0 (https://postapaint.flying-ant.uk)' }
 
 // curated card message styles; anything outside these sets falls back to
 // the default rather than reaching the database or the rendered HTML
@@ -207,19 +212,44 @@ const COLOR_KEYS = ['ivory', 'gold', 'rose', 'blue']
 // re-fetched via the shared museum adapter and openness is enforced
 // server-side on the adapter's publicDomain flag (the V&A adapter, whose
 // API has no such flag, accepts records with museum attribution).
-async function fetchArtwork(source: string, id: string): Promise<Artwork | null> {
-  try {
-    const rec = await MUSEUMS[source].artwork(id, { headers: MUSEUM_HEADERS, signal: TIMEOUT() })
-    if (!rec?.publicDomain || !rec.imageUrl) return null
-    return {
-      title: rec.title,
-      artist: rec.artist,
-      imageUrl: rec.imageUrl,
-      about: makeAbout(rec.date, rec.medium, rec.desc, rec.tags),
+//
+// null: the museum says there is no such open work. 'unavailable': it could
+// not be asked (blocked, rate limited, down, too slow), which says nothing
+// about the artwork and must not be reported as if it did.
+async function fetchArtwork(env: Env, source: string, id: string): Promise<Artwork | null | 'unavailable'> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const rec = await MUSEUMS[source].artwork(id, { headers: museumHeaders(source), signal: TIMEOUT() })
+      if (!rec?.publicDomain || !rec.imageUrl) return null
+      return {
+        title: rec.title,
+        artist: rec.artist,
+        imageUrl: rec.imageUrl,
+        about: makeAbout(rec.date, rec.medium, rec.desc, rec.tags),
+      }
+    } catch (e) {
+      console.error('museum api error', source, id, e)
+      // one more go for a passing server error; a refusal (4xx) or a
+      // timeout would only repeat itself while the sender waits
+      if (attempt === 1 && ((e as { status?: number }).status ?? 0) >= 500) continue
+      break
     }
-  } catch (e) {
-    console.error('museum api error', source, id, e)
-    return null
+  }
+  // An earlier card of the same work holds details this check has already
+  // passed, so it can stand in while the museum is not answering.
+  const known = await env.DB.prepare(
+    `SELECT artwork_title, artwork_artist, image_url, artwork_about FROM cards
+     WHERE artwork_source = ?1 AND artwork_id = ?2
+     ORDER BY artwork_about IS NULL, created_at DESC LIMIT 1`,
+  )
+    .bind(source, id)
+    .first<Pick<CardRow, 'artwork_title' | 'artwork_artist' | 'image_url' | 'artwork_about'>>()
+  if (!known) return 'unavailable'
+  return {
+    title: known.artwork_title,
+    artist: known.artwork_artist,
+    imageUrl: known.image_url,
+    about: known.artwork_about ?? null,
   }
 }
 
@@ -532,7 +562,14 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
   if (!byLink && !deliverAt && (await globalDaily(env.DB)) + to.length > GLOBAL_DAILY)
     return json({ error: 'PostaPaint reached its daily email limit. Please come back tomorrow.' }, 429)
 
-  const artwork = await fetchArtwork(source, artworkId)
+  const artwork = await fetchArtwork(env, source, artworkId)
+  if (artwork === 'unavailable')
+    return json(
+      {
+        error: `${MUSEUMS[source].name} is not answering us right now, so we could not check this artwork. Your note is still here: try again in a minute, or pick a work from another museum.`,
+      },
+      503,
+    )
   if (!artwork) return json({ error: 'Artwork not found or not in the public domain.' }, 400)
 
   const rows = to.map(r => ({ ...r, id: crypto.randomUUID() }))

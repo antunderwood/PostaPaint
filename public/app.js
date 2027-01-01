@@ -554,6 +554,10 @@ function renderWall() {
   $('send-summary').textContent = byLink
     ? 'We make the card and give you its link. No email is sent.'
     : `To ${to}, delivered ${when}.`
+  // a note with {name} in it (any card reopened by "Send to others") needs one
+  $('to-label').textContent = !byLink
+    ? 'To'
+    : $('message').value.includes('{name}') ? 'Their name' : 'Their name (optional)'
   $('privacy-hint').textContent = byLink
     ? 'Anyone who has the link can open the card and read your note.'
     : 'Your note stays private: it appears only on the card, never in the email.'
@@ -634,7 +638,6 @@ const isLater = () => !byLink && $('deliver-later').checked
 function setDelivery(link) {
   byLink = link
   for (const r of document.querySelectorAll('[name=delivery]')) r.checked = (r.value === 'link') === link
-  $('to-label').textContent = link ? 'Their name (optional)' : 'To'
   $('recipient').hidden = $('email-label').hidden = $('recipient').disabled = link
   $('later-label').hidden = link
   $('deliver-at').hidden = !isLater()
