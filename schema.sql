@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS cards (
   sender_name     TEXT NOT NULL,
   message         TEXT NOT NULL,
   recipient_email TEXT NOT NULL,                 -- '' for a card shared by link
+  recipient_name  TEXT,                          -- printed on the front; null if none was given
   resend_email_id TEXT,
   artwork_about   TEXT,                          -- optional museum notes, JSON {meta, desc, tags[]}
   message_font    TEXT NOT NULL DEFAULT 'serif', -- serif | garamond | script | sans

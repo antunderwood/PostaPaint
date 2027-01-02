@@ -557,7 +557,7 @@ function renderWall() {
   // a note with {name} in it (any card reopened by "Send to others") needs one
   $('to-label').textContent = !byLink
     ? 'To'
-    : $('message').value.includes('{name}') ? 'Their name' : 'Their name (optional)'
+    : $('message').value.includes('{name}') ? 'Their name' : 'Their name, for the front of the card (optional)'
   $('privacy-hint').textContent = byLink
     ? 'Anyone who has the link can open the card and read your note.'
     : 'Your note stays private: it appears only on the card, never in the email.'

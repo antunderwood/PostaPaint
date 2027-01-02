@@ -20,6 +20,7 @@ export interface CardRow {
   sender_name: string
   message: string
   recipient_email: string
+  recipient_name?: string | null // absent until migration 0007 is applied
   resend_email_id?: string | null
   artwork_about?: string | null
   message_font?: string
@@ -197,7 +198,7 @@ export function cardPage(card: CardRow, replies: ReplyRow[], origin: string, bac
         backTo.isSender
           ? `<span>to <strong>${escapeHtml(backTo.name)}</strong></span>
         <span>from you, ${escapeHtml(card.sender_name)}</span>`
-          : `<span>to <strong>you</strong></span>
+          : `<span>to <strong>${escapeHtml(card.recipient_name || 'you')}</strong></span>
         <span>from ${escapeHtml(card.sender_name)}</span>`
       }
       </span>
@@ -405,7 +406,7 @@ export function historyPage(cards: CardRow[], email: string): string {
   <li class="history-item">
     <a href="/c/${c.id}"><img src="${escapeHtml(c.image_url)}" alt="${escapeHtml(c.artwork_title)}" loading="lazy"></a>
     <div class="history-meta">
-      <strong>${byLink ? 'Shared by link' : escapeHtml(c.recipient_email)}</strong>
+      <strong>${byLink ? (c.recipient_name ? `${escapeHtml(c.recipient_name)}, by link` : 'Shared by link') : escapeHtml(c.recipient_email)}</strong>
       <span>${escapeHtml(c.artwork_title)}</span>
       <span class="history-date">${friendlyDate(c.created_at)}</span>
       <span class="history-actions">${actions}</span>
