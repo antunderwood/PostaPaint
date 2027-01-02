@@ -601,6 +601,15 @@ async function createCard(req: Request, env: Env, origin: string): Promise<Respo
     ]),
   )
 
+  // Apart from the insert on purpose: CI deploys without applying
+  // migrations, and a database still short of 0007 must go on making
+  // cards, whose fronts just say "to you" until the column exists.
+  const named = rows.filter(r => r.name)
+  if (named.length)
+    await env.DB.batch(
+      named.map(r => env.DB.prepare(`UPDATE cards SET recipient_name = ?1 WHERE id = ?2`).bind(r.name, r.id)),
+    ).catch(e => console.error('recipient_name not saved, is migration 0007 applied?', e))
+
   if (byLink) return json({ id: rows[0].id, link: true })
 
   // card-backs never echo the resolved address to the replier's browser
@@ -642,15 +651,16 @@ async function reuseCard(req: Request, env: Env, id: string): Promise<Response> 
   // a card back has no recipients row; its addressee is the name on the
   // card it answered
   const card = await env.DB.prepare(
-    `SELECT c.*, coalesce(o.sender_name, r.name, '') AS recipient_name FROM cards c
+    `SELECT c.*, coalesce(o.sender_name, r.name, '') AS looked_up_name FROM cards c
      LEFT JOIN cards o ON o.id = c.reply_to_card_id
      LEFT JOIN recipients r ON r.user_id = c.user_id AND r.email = c.recipient_email
      WHERE c.id = ?1 AND c.user_id = ?2`,
   )
     .bind(id, uid)
-    .first<CardRow & { recipient_name: string }>()
+    .first<CardRow & { looked_up_name: string }>()
   if (!card) return json({ error: 'Card not found.' }, 404)
-  const { message, mentions } = reopenMessage(card.message, card.recipient_name)
+  const name = card.recipient_name || card.looked_up_name
+  const { message, mentions } = reopenMessage(card.message, name)
   return json({
     work: {
       source: card.artwork_source,
@@ -661,7 +671,7 @@ async function reuseCard(req: Request, env: Env, id: string): Promise<Response> 
     },
     senderName: card.sender_name,
     message,
-    mentions: mentions ? card.recipient_name : null,
+    mentions: mentions ? name : null,
     includeAbout: !!card.artwork_about,
     messageFont: card.message_font,
     messageColor: card.message_color,
@@ -768,7 +778,7 @@ async function cardView(req: Request, env: Env, id: string, origin: string): Pro
     const r = await env.DB.prepare(`SELECT name FROM recipients WHERE user_id = ?1 AND email = ?2`)
       .bind(uid, card.recipient_email)
       .first<{ name: string }>()
-    backTo = { name: r?.name ?? (card.email_status === 'link' ? 'whoever has the link' : 'your recipient'), isSender: true }
+    backTo = { name: card.recipient_name || r?.name || (card.email_status === 'link' ? 'whoever has the link' : 'your recipient'), isSender: true }
   }
   return new Response(cardPage(card, replies, origin, backTo), { headers: HTML_PRIVATE })
 }
